@@ -1,8 +1,6 @@
 # In-Game Mod Manager
 
-Find, install and manage Thunderstore mods without leaving Valheim. Open **Mods** on the main menu to browse
-the Valheim catalogue, install mods with their dependencies, and update, disable or remove the ones you have.
-In a world, edit any mod's settings and see which mod is behind an error, all from the pause menu.
+Find, install and manage Thunderstore mods without leaving Valheim.
 
 ## Features
 
