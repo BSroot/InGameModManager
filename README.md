@@ -1,86 +1,63 @@
-# In-Game Mod Manager (Valheim)
+# In-Game Mod Manager
 
-A BepInEx plugin for Valheim. It adds a **Mods** button to the main menu for browsing the Thunderstore Valheim
-catalogue and installing, updating, disabling or removing mods in the current profile. It also adds a
-**Mod Config/Debug** button to the pause menu for editing any loaded mod's config and seeing which mod caused each
-warning or error.
+Find, install and manage Thunderstore mods without leaving Valheim. Open **Mods** on the main menu to browse
+the Valheim catalogue, install mods with their dependencies, and update, disable or remove the ones you have.
+In a world, edit any mod's settings and see which mod is behind an error, all from the pause menu.
 
-The player-facing description is in [`Package/README.md`](Package/README.md).
+## Features
 
-## What it does on your PC
+### Browse
+- Search for mods available on Thunderstore Valheim and install directly from within the game.
+- NSFW packages are hidden unless you turn them on.
 
-This section is for reviewers. Everything below can be checked in the source.
+### Installed
+- Every mod in your profile, with **Update**, **Disable/Enable** and **Uninstall**.
+- Warns before you remove a mod that other mods depend on.
+- **Import local mod** installs a mod from a zip on your PC (a Thunderstore package with `manifest.json`), with a
+  built-in file picker that starts in Downloads. It can also install the zip's missing dependencies from
+  Thunderstore, and importing a newer zip of an installed mod replaces it.
+- Windows locks the files of mods that are running, so changes to those are queued and applied automatically
+  the next time the game starts, before any mod loads.
 
-**Network access:** only Thunderstore.
-- The package list: `https://thunderstore.io/c/valheim/api/v1/package/`
-  ([`Thunderstore/ThunderstoreClient.cs`](Thunderstore/ThunderstoreClient.cs)).
-- READMEs: `https://thunderstore.io/api/experimental/package/<owner>/<name>/<version>/readme/`.
-- Icons and package zips: the `icon` and `download_url` values from that API response, which point to
-  Thunderstore's CDN.
-- No telemetry, no analytics, and no other hosts. The only data sent is the request for those URLs.
+### Config
+- Edit loaded mod config settings with proper controls: toggles, dropdowns, sliders, colour fields and text boxes.
+- Changes apply immediately; most mods pick them up without a restart.
+- Settings a server controls (ServerSync / Jotunn) are marked and locked while you're connected.
 
-**Files written:**
-- Downloaded Thunderstore zips are extracted into the profile the game was launched from, using r2modman's layout:
-  `BepInEx/plugins/Owner-Name/`, `BepInEx/patchers/Owner-Name/`, `BepInEx/monomod/Owner-Name/`, and
-  `BepInEx/config/`. Existing config files are never overwritten
-  ([`Shared/PackageFiles.cs`](Shared/PackageFiles.cs)).
-- A mod is only installed when the player clicks Install, Update or Import. Nothing is installed or updated on
-  its own, and In-Game Mod Manager does not update itself.
-- Disabling a mod appends `.old` to its files, which is r2modman's convention. Uninstalling deletes that mod's
-  `Owner-Name` folders.
-- The r2modman profile's `mods.yml` is kept in step with those changes. A backup is written to
-  `mods.yml.ingamemodmanager.bak` first ([`Shared/R2ModmanProfile.cs`](Shared/R2ModmanProfile.cs)).
-- Cache: `BepInEx/cache/InGameModManager/` (package list, icons, downloaded zips).
+### Debug
+- Collects warnings and errors and groups repeats and names the mod responsible, with a short reason: the mod logged it, its code is in the stack
+  trace, BepInEx refused to load it (for example a missing dependency or an incompatible mod), or it crashed
+  inside a game method that certain mods patch.
+- **Copy report** puts a readable summary on the clipboard.
 
-**Why there is a preloader patcher:** Windows locks the DLLs of mods that are loaded, so they can't be removed
-or replaced while the game runs. Those changes are written to `BepInEx/InGameModManager.pending.json`.
-`InGameModManager.Patcher.dll` ([`Patcher/`](Patcher), sharing [`Shared/`](Shared)) applies that list at the
-start of the next launch, before any plugin loads. It patches no assemblies: its `TargetDLLs` is empty, and it
-only moves, renames or deletes files under the listed `Owner-Name` folders
-([`Shared/PendingChanges.cs`](Shared/PendingChanges.cs)).
+### In-game access
+- Pause menu (Esc) → **Mod Config/Debug** opens the Config and Debug tabs without leaving your world.
 
-**Restart button:** this relaunches the same Valheim executable with the same command line and BepInEx/Doorstop
-environment, then quits. It is only triggered when the player clicks it, and `Menu.RestartMode = QuitOnly` makes
-it quit only ([`Install/ModInstaller.cs`](Install/ModInstaller.cs), [`Install/GamePlatform.cs`](Install/GamePlatform.cs)).
+### Works with r2modman
+- Mods go into your active profile using r2modman's folder layout, and every install, update, disable and
+  uninstall is mirrored into the profile's `mods.yml`. A backup is kept next to it.
+- If r2modman is open while you play, reselect the profile to see the changes.
 
-**Game patches (Harmony):** UI only. These add the menu buttons and pause player input while the window is open
-([`UI/MainMenuIntegration.cs`](UI/MainMenuIntegration.cs), [`UI/PauseMenuIntegration.cs`](UI/PauseMenuIntegration.cs),
-[`UI/InGameInput.cs`](UI/InGameInput.cs)). It does not change gameplay or network code.
+## Installation
 
-## Build
+### With a mod manager (recommended)
+Install **In-Game Mod Manager** in r2modman or Thunderstore Mod Manager. It puts everything in the right
+place, including BepInExPack_Valheim if you don't have it yet.
 
-Requires the .NET SDK. References are resolved from a local Valheim install with BepInEx:
+### Manual install
+1. Install [BepInExPack_Valheim](https://thunderstore.io/c/valheim/p/denikson/BepInExPack_Valheim/) first and
+   start the game once, following its instructions. This creates the `BepInEx` folder. On Linux / Steam Deck, its
+   instructions include a Steam launch option that is needed for mods to load.
+2. Open the zip. It contains a `plugins` folder and a `patchers` folder.
+3. Copy **both** folders into your `BepInEx` folder, merging them with the folders that are already there:
 
-```powershell
-dotnet build -c Release -p:ValheimDir="C:\Program Files (x86)\Steam\steamapps\common\Valheim" -p:DeployToProfile=false
 ```
-
-Without `-p:DeployToProfile=false`, the build copies the DLLs into the r2modman profile
-`%APPDATA%\r2modmanPlus-local\Valheim\profiles\<ProfileName>` (`-p:ProfileName=...`, default `Testing`).
-
-### Thunderstore package
-
-```powershell
-powershell -ExecutionPolicy Bypass -File package.ps1
+Valheim/
+└── BepInEx/
+    ├── plugins/
+    │   └── InGameModManager/
+    │       └── InGameModManager.dll
+    └── patchers/
+        └── InGameModManager/
+            └── InGameModManager.Patcher.dll
 ```
-
-This checks the manifest, icon and version, builds without deploying, and writes
-`dist\InGameModManager-<version>.zip`. The package's manifest, README and changelog are in `Package/`.
-
-## Layout
-
-| Path | Role |
-|---|---|
-| `Plugin.cs` | BepInEx entry point, config, wiring |
-| `UI/MainMenuIntegration.cs` | Adds the **Mods** button to the main menu |
-| `UI/PauseMenuIntegration.cs` | Adds **Mod Config/Debug** to the pause menu |
-| `UI/ModBrowserWindow*.cs` | IMGUI window: Browse, Installed, Import, Config and Debug tabs |
-| `UI/InGameInput.cs` | Suspends player input while the window is open in a world |
-| `UI/IconCache.cs`, `UI/MarkdownText.cs` | Icon loading and README markdown rendering |
-| `Thunderstore/` | Thunderstore API client and models |
-| `Install/ModInstaller.cs` | Dependency resolution, download, install/update/uninstall, import, restart |
-| `Install/GamePlatform.cs` | Detects Windows, Proton, native Linux or macOS for the restart |
-| `Diagnostics/` | Log listener and attribution of each warning or error to a mod |
-| `Shared/` | Code compiled into both DLLs: package file handling, pending changes, `mods.yml` sync |
-| `Patcher/` | The preloader patcher that applies pending changes at startup |
-| `Package/` | Thunderstore manifest, README, changelog |
