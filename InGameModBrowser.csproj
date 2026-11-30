@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>InGameModManager</AssemblyName>
+    <RootNamespace>InGameModBrowser</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <DebugType>embedded</DebugType>
+    <!-- Version skew between the netstandard ref pack and Unity's facades is harmless at runtime. -->
+    <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+    <!-- JSON DTO fields are assigned by Newtonsoft via reflection. -->
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
+
+    <!-- Override on another PC:  dotnet build -p:ValheimDir="E:\Games\Valheim" -p:ProfileName=Default -->
+    <ValheimDir Condition="'$(ValheimDir)' == ''">D:\SteamLibrary\steamapps\common\Valheim</ValheimDir>
+    <ProfileName Condition="'$(ProfileName)' == ''">Testing</ProfileName>
+    <ProfileDir Condition="'$(ProfileDir)' == ''">$(APPDATA)\r2modmanPlus-local\Valheim\profiles\$(ProfileName)</ProfileDir>
+    <DeployToProfile Condition="'$(DeployToProfile)' == ''">true</DeployToProfile>
+
+    <ManagedDir>$(ValheimDir)\valheim_Data\Managed</ManagedDir>
+    <BepInExCoreDir>$(ProfileDir)\BepInEx\core</BepInExCoreDir>
+  </PropertyGroup>
+
+  <!-- The patcher is its own project (BepInEx/patchers); building the plugin builds and deploys it too. -->
+  <ItemGroup>
+    <Compile Remove="Patcher\**" />
+    <None Remove="Patcher\**" />
+    <ProjectReference Include="Patcher\InGameModBrowser.Patcher.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemDefinitionGroup>
+    <Reference>
+      <Private>false</Private>
+    </Reference>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <Reference Include="BepInEx" HintPath="$(BepInExCoreDir)\BepInEx.dll" />
+    <Reference Include="0Harmony" HintPath="$(BepInExCoreDir)\0Harmony.dll" />
+
+    <Reference Include="assembly_valheim" HintPath="$(ManagedDir)\assembly_valheim.dll" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(ManagedDir)\Newtonsoft.Json.dll" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(ManagedDir)\Unity.TextMeshPro.dll" />
+    <Reference Include="UnityEngine" HintPath="$(ManagedDir)\UnityEngine.dll" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(ManagedDir)\UnityEngine.CoreModule.dll" />
+    <Reference Include="UnityEngine.IMGUIModule" HintPath="$(ManagedDir)\UnityEngine.IMGUIModule.dll" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(ManagedDir)\UnityEngine.ImageConversionModule.dll" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(ManagedDir)\UnityEngine.TextRenderingModule.dll" />
+    <Reference Include="UnityEngine.UI" HintPath="$(ManagedDir)\UnityEngine.UI.dll" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(ManagedDir)\UnityEngine.UIModule.dll" />
+    <Reference Include="UnityEngine.UnityWebRequestModule" HintPath="$(ManagedDir)\UnityEngine.UnityWebRequestModule.dll" />
+  </ItemGroup>
+
+  <Target Name="DeployToR2ModmanProfile" AfterTargets="Build" Condition="'$(DeployToProfile)' == 'true' And Exists('$(ProfileDir)')">
+    <MakeDir Directories="$(ProfileDir)\BepInEx\plugins\InGameModManager" />
+    <Copy SourceFiles="$(TargetPath);$(MSBuildProjectDirectory)\icon.png" DestinationFolder="$(ProfileDir)\BepInEx\plugins\InGameModManager" />
+    <Message Importance="high" Text="Deployed $(TargetFileName) to r2modman profile '$(ProfileName)'" />
+  </Target>
+
+</Project>

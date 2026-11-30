@@ -1,0 +1,121 @@
+using System.IO;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using InGameModBrowser.Diagnostics;
+using InGameModBrowser.Install;
+using InGameModBrowser.Thunderstore;
+using InGameModBrowser.UI;
+
+namespace InGameModBrowser
+{
+    [BepInPlugin(Guid, DisplayName, Version)]
+    public class Plugin : BaseUnityPlugin
+    {
+        public const string Guid = "ingamemodmanager";
+        private const string OldGuid = "ingamemodbrowser"; // pre-release ID; its config is carried over once
+        public const string DisplayName = "In-Game Mod Manager";
+        public const string Version = "0.1.0";
+
+        internal static Plugin Instance { get; private set; }
+        internal static ManualLogSource Log { get; private set; }
+
+        internal ConfigEntry<bool> ShowNsfw;
+        internal ConfigEntry<int> CacheHours;
+        internal ConfigEntry<bool> ForceCornerButton;
+        internal ConfigEntry<ModInstaller.RestartMode> RestartBehaviour;
+
+        internal ThunderstoreClient Client;
+        internal ModInstaller Installer;
+        internal ModBrowserWindow Window;
+        internal IconCache Icons;
+        internal LogCollector Logs;
+
+        private Harmony _harmony;
+
+        private void Awake()
+        {
+            Instance = this;
+            Log = Logger;
+            MigrateOldConfig();
+
+            // Start capturing first: read what's already in this session's log, then listen for the rest.
+            Logs = new LogCollector();
+            BepInEx.Logging.Logger.Listeners.Add(Logs);
+            Logger.LogInfo(LogCollector.CaptureMarker); // boundary: earlier lines come from LogOutput.log
+            Logs.AddLoaderErrors(BepInEx.Bootstrap.Chainloader.DependencyErrors);
+            Logs.LoadEarlier(Path.Combine(Paths.BepInExRootPath, "LogOutput.log"));
+
+            ShowNsfw = Config.Bind("Browse", "ShowNsfw", false, "Show packages flagged as NSFW.");
+            CacheHours = Config.Bind("Browse", "CacheHours", 6, "How long the downloaded package list is reused before refreshing.");
+            ForceCornerButton = Config.Bind("Menu", "ForceCornerButton", false,
+                "Use a simple 'Mods' button in the screen corner instead of adding one to the main menu list.");
+
+            RestartBehaviour = Config.Bind("Menu", "RestartMode", ModInstaller.RestartMode.Auto,
+                "Auto: the Restart button relaunches Valheim, prepared for the platform detected at startup " +
+                "(Windows, Proton or native Linux). QuitOnly: it just closes Valheim and you start it again from " +
+                "your mod manager; use this if mods don't load after an in-game restart.");
+            Log.LogInfo($"Running on {GamePlatform.Describe(GamePlatform.Current)}; restart mode {RestartBehaviour.Value}.");
+
+            var cacheDir = Path.Combine(Paths.CachePath, "InGameModManager");
+            Directory.CreateDirectory(cacheDir);
+            RemoveOldCache();
+
+            Client = new ThunderstoreClient(this, cacheDir);
+            Installer = new ModInstaller(this, Client, cacheDir);
+            Icons = new IconCache(this, cacheDir);
+            Window = gameObject.AddComponent<ModBrowserWindow>();
+
+            _harmony = new Harmony(Guid);
+            _harmony.PatchAll(typeof(Plugin).Assembly);
+
+            Log.LogInfo($"{DisplayName} {Version} loaded. Plugins folder: {Paths.PluginPath}");
+        }
+
+        /// <summary>Settings saved under the old plugin ID (ingamemodbrowser.cfg) are copied to the new file once.</summary>
+        private void MigrateOldConfig()
+        {
+            try
+            {
+                var oldPath = Path.Combine(Paths.ConfigPath, OldGuid + ".cfg");
+                if (File.Exists(Config.ConfigFilePath) || !File.Exists(oldPath)) return;
+                // The [Browser] section was renamed to [Browse]; carry its values across too.
+                var text = File.ReadAllText(oldPath).Replace("[Browser]", "[Browse]");
+                File.WriteAllText(Config.ConfigFilePath, text);
+                Config.Reload();
+                Logger.LogInfo($"Carried over settings from {OldGuid}.cfg (that file can be deleted).");
+            }
+            catch (System.Exception e)
+            {
+                Logger.LogWarning($"Could not carry over {OldGuid}.cfg: {e.Message}");
+            }
+        }
+
+        /// <summary>The pre-release cache folder (BepInEx/cache/InGameModBrowser) only holds downloads; drop it.</summary>
+        private void RemoveOldCache()
+        {
+            var old = Path.Combine(Paths.CachePath, "InGameModBrowser");
+            try
+            {
+                if (Directory.Exists(old)) Directory.Delete(old, recursive: true);
+            }
+            catch (System.Exception e)
+            {
+                Logger.LogDebug($"Could not remove old cache folder {old}: {e.Message}");
+            }
+        }
+
+        private void Update()
+        {
+            // Group and attribute captured log events on the main thread, even while the window is closed.
+            Logs?.Pump();
+        }
+
+        private void OnDestroy()
+        {
+            if (Logs != null) BepInEx.Logging.Logger.Listeners.Remove(Logs);
+            _harmony?.UnpatchSelf();
+        }
+    }
+}

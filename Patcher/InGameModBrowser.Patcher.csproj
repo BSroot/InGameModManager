@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>InGameModManager.Patcher</AssemblyName>
+    <RootNamespace>InGameModBrowser.Patcher</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <DebugType>embedded</DebugType>
+    <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+
+    <ValheimDir Condition="'$(ValheimDir)' == ''">D:\SteamLibrary\steamapps\common\Valheim</ValheimDir>
+    <ProfileName Condition="'$(ProfileName)' == ''">Testing</ProfileName>
+    <ProfileDir Condition="'$(ProfileDir)' == ''">$(APPDATA)\r2modmanPlus-local\Valheim\profiles\$(ProfileName)</ProfileDir>
+    <DeployToProfile Condition="'$(DeployToProfile)' == ''">true</DeployToProfile>
+    <BepInExCoreDir>$(ProfileDir)\BepInEx\core</BepInExCoreDir>
+  </PropertyGroup>
+
+  <!-- Same shared code the plugin compiles; deliberately no Unity or Newtonsoft references. -->
+  <ItemGroup>
+    <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemDefinitionGroup>
+    <Reference>
+      <Private>false</Private>
+    </Reference>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <Reference Include="BepInEx" HintPath="$(BepInExCoreDir)\BepInEx.dll" />
+    <Reference Include="Mono.Cecil" HintPath="$(BepInExCoreDir)\Mono.Cecil.dll" />
+  </ItemGroup>
+
+  <Target Name="DeployToR2ModmanProfile" AfterTargets="Build" Condition="'$(DeployToProfile)' == 'true' And Exists('$(ProfileDir)')">
+    <MakeDir Directories="$(ProfileDir)\BepInEx\patchers\InGameModManager" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ProfileDir)\BepInEx\patchers\InGameModManager" />
+    <Message Importance="high" Text="Deployed $(TargetFileName) to r2modman profile '$(ProfileName)' (patchers)" />
+  </Target>
+
+</Project>
