@@ -1,7 +1,7 @@
 {
   "name": "InGameModManager",
   "version_number": "0.1.0",
-  "website_url": "",
+  "website_url": "https://github.com/BSroot/InGameModManager",
   "description": "Browse, install, update and remove Thunderstore mods from Valheim's main menu, edit any mod's config in-game, and see which mod caused each error.",
   "dependencies": [
     "denikson-BepInExPack_Valheim-5.4.2333"
