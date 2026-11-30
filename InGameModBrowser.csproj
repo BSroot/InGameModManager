@@ -9,6 +9,7 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <DebugType>embedded</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)\=/InGameModManager/</PathMap>
     <!-- Version skew between the netstandard ref pack and Unity's facades is harmless at runtime. -->
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
     <!-- JSON DTO fields are assigned by Newtonsoft via reflection. -->
