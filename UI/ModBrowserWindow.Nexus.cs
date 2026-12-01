@@ -32,10 +32,21 @@ namespace InGameModBrowser.UI
 
         private void DrawNexus()
         {
-            DrawNexusTestingKey();
-            DrawNexusAccount();
-            DrawNxmSetting();
-            GUILayout.Space(4);
+            var hide = Plugin.Instance.HideNexusSettings;
+            var busy = NexusLogin.State == NexusLoginState.WaitingForBrowser || NexusLogin.State == NexusLoginState.Finishing;
+            if (!hide.Value || busy)
+            {
+                DrawNexusTestingKey();
+                DrawNexusAccount();
+                DrawNxmSetting();
+                GUILayout.Space(4);
+            }
+            else
+            {
+                // Hidden, but problems still show.
+                if (NexusLogin.Error != null) GUILayout.Label(NexusLogin.Error, _error);
+                if (NxmHandler.Supported && Plugin.Instance.NxmLinks.Error != null) GUILayout.Label(Plugin.Instance.NxmLinks.Error, _error);
+            }
 
             GUILayout.BeginHorizontal();
             GUILayout.Label("Search", GUILayout.Width(55));
@@ -44,6 +55,9 @@ namespace InGameModBrowser.UI
             GUILayout.Space(10);
             var sort = (NexusSort)GUILayout.Toolbar((int)_nxSort, NexusSortLabels, GUILayout.Width(420));
             if (sort != _nxSort) { _nxSort = sort; _nxPage = 0; }
+            GUILayout.Space(10);
+            if (GUILayout.Button(hide.Value ? "Settings ▼" : "Hide settings ▲", GUILayout.Width(130)))
+                hide.Value = !hide.Value; // saved in the mod's config, so it stays that way
             GUILayout.EndHorizontal();
 
             RequestNexusPageIfNeeded();

@@ -17,7 +17,7 @@ namespace InGameModBrowser
         public const string Guid = "ingamemodmanager";
         private const string OldGuid = "ingamemodbrowser"; // pre-release ID; its config is carried over once
         public const string DisplayName = "In-Game Mod Manager";
-        public const string Version = "0.1.2";
+        public const string Version = "0.1.3";
 
         internal static Plugin Instance { get; private set; }
         internal static ManualLogSource Log { get; private set; }
@@ -25,6 +25,7 @@ namespace InGameModBrowser
         internal ConfigEntry<bool> ShowNsfw;
         internal ConfigEntry<int> CacheHours;
         internal ConfigEntry<bool> ForceCornerButton;
+        internal ConfigEntry<bool> HideNexusSettings;
         internal ConfigEntry<ModInstaller.RestartMode> RestartBehaviour;
 
         internal ThunderstoreClient Client;
@@ -55,6 +56,9 @@ namespace InGameModBrowser
             CacheHours = Config.Bind("Browse", "CacheHours", 6, "How long the downloaded package list is reused before refreshing.");
             ForceCornerButton = Config.Bind("Menu", "ForceCornerButton", false,
                 "Use a simple 'Mods' button in the screen corner instead of adding one to the main menu list.");
+            HideNexusSettings = Config.Bind("Nexus", "HideSettings", false,
+                "Hide the account, API key and Mod Manager Download settings at the top of the Nexus Mods tab " +
+                "(the Settings button there shows them again).");
 
             RestartBehaviour = Config.Bind("Menu", "RestartMode", ModInstaller.RestartMode.Auto,
                 "Auto: the Restart button relaunches Valheim, prepared for the platform detected at startup " +

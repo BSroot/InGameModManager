@@ -1,7 +1,7 @@
 {
   "name": "InGameModManager",
   "author": "BSroot",
-  "version_number": "0.1.2",
+  "version_number": "0.1.3",
   "website_url": "",
   "description": "Browse, install, update and remove Thunderstore mods from Valheim's main menu, edit any mod's config in-game, and see which mod caused each error.",
   "dependencies": [

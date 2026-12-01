@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- **Hide settings** button on the **Nexus Mods** tab hides the account, API key and Mod Manager Download sections,
+  leaving more room for the mod list. The choice is remembered; errors still show while they're hidden.
+
 ## 0.1.2
 
 - Right-click a text box (or press and hold it on a touchscreen) for Cut, Copy, Paste and Clear. Useful on Steam Deck,
