@@ -108,6 +108,32 @@ namespace InGameModBrowser.Nexus
 
         public string FilesError(int modId) => _filesError.TryGetValue(modId, out var e) ? e : null;
 
+        /// <summary>Waits until <see cref="GetFiles"/> has the mod's files or an error.</summary>
+        public IEnumerator WaitForFiles(int modId)
+        {
+            while (GetFiles(modId) == null && FilesError(modId) == null) yield return null;
+        }
+
+        /// <summary>One mod's details (for links that only carry the mod's number).</summary>
+        public IEnumerator GetMod(int modId, Action<NexusMod> onMod, Action<string> onError)
+        {
+            var body = new JObject
+            {
+                ["query"] = "query($m: ID!, $g: ID!) { mod(modId: $m, gameId: $g) { " + ModFields + " } }",
+                ["variables"] = new JObject { ["m"] = modId.ToString(), ["g"] = GameId.ToString() },
+            };
+            JToken data = null;
+            string error = null;
+            yield return GraphQl(body, d => data = d, e => error = e);
+            if (error != null) { onError(error); yield break; }
+
+            NexusMod mod = null;
+            try { mod = data?["mod"]?.ToObject<NexusMod>(); }
+            catch (Exception e) { Plugin.Log.LogWarning($"Bad Nexus mod {modId}: {e.Message}"); }
+            if (mod == null) onError($"Nexus Mods has no Valheim mod number {modId}.");
+            else onMod(mod);
+        }
+
         public void RetryFiles(int modId)
         {
             _filesError.Remove(modId);
@@ -190,19 +216,26 @@ namespace InGameModBrowser.Nexus
         /// Asks Nexus Mods for a download link. Nexus only hands these out through the API to Premium members;
         /// everyone else downloads from the website.
         /// </summary>
-        public IEnumerator GetDownloadUrl(int modId, int fileId, string accessToken, Action<string> onUrl, Action<string> onError)
+        /// With <paramref name="link"/> (from the website's "Mod Manager Download" button) any logged-in account works.
+        public IEnumerator GetDownloadUrl(int modId, int fileId, string accessToken, Action<string> onUrl, Action<string> onError,
+            NxmLink link = null)
         {
             var url = $"{RestBase}/games/{GameDomain}/mods/{modId}/files/{fileId}/download_link.json";
+            if (link != null && !string.IsNullOrEmpty(link.Key))
+                url += $"?key={Uri.EscapeDataString(link.Key)}&expires={link.Expires}";
             using (var req = UnityWebRequest.Get(url))
             {
                 SetHeaders(req);
-                req.SetRequestHeader("Authorization", "Bearer " + accessToken);
+                NexusAuth.Authorize(req, accessToken);
                 yield return req.SendWebRequest();
 
                 if (req.result != UnityWebRequest.Result.Success)
                 {
                     onError(req.responseCode == 403
-                        ? "Nexus Mods only allows direct downloads for Premium members. Use \"Download on Nexus\" instead."
+                        ? link != null
+                            ? "Nexus Mods refused that download link (it may have expired, or belong to another account). " +
+                              "Click \"Mod Manager Download\" on the website again."
+                            : "Nexus Mods only allows direct downloads for Premium members. Use \"Download on Nexus\" instead."
                         : req.responseCode == 401
                             ? "Your Nexus Mods login has expired. Log in again."
                             : $"Nexus Mods refused the download ({req.responseCode} {req.error}).");
@@ -212,9 +245,9 @@ namespace InGameModBrowser.Nexus
                 try
                 {
                     var links = JArray.Parse(req.downloadHandler.text);
-                    var link = (string)links.FirstOrDefault()?["URI"];
-                    if (string.IsNullOrEmpty(link)) onError("Nexus Mods didn't return a download link.");
-                    else onUrl(link);
+                    var uri = (string)links.FirstOrDefault()?["URI"];
+                    if (string.IsNullOrEmpty(uri)) onError("Nexus Mods didn't return a download link.");
+                    else onUrl(uri);
                 }
                 catch (Exception e)
                 {

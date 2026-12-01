@@ -20,6 +20,10 @@
     <ProfileName Condition="'$(ProfileName)' == ''">Testing</ProfileName>
     <ProfileDir Condition="'$(ProfileDir)' == ''">$(APPDATA)\r2modmanPlus-local\Valheim\profiles\$(ProfileName)</ProfileDir>
     <DeployToProfile Condition="'$(DeployToProfile)' == ''">true</DeployToProfile>
+    <!-- Testing builds (the ones copied into the r2modman profile) get the personal-API-key box on the Nexus tab.
+         package.ps1 builds without it: Nexus Mods doesn't allow public apps to ask for personal keys. -->
+    <NexusTestingKey Condition="'$(NexusTestingKey)' == ''">$(DeployToProfile)</NexusTestingKey>
+    <DefineConstants Condition="'$(NexusTestingKey)' == 'true'">$(DefineConstants);NEXUS_TESTING</DefineConstants>
 
     <ManagedDir>$(ValheimDir)\valheim_Data\Managed</ManagedDir>
     <BepInExCoreDir>$(ProfileDir)\BepInEx\core</BepInExCoreDir>

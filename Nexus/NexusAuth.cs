@@ -60,8 +60,31 @@ namespace InGameModBrowser.Nexus
             }
         }
 
-        /// <summary>False until the app has a client id from Nexus Mods.</summary>
-        public static bool Available => ClientId.Length > 0;
+        // ---------------------------------------------------------------- personal API key (testing builds only)
+
+        // Nexus Mods doesn't allow public apps to ask for personal API keys, so this only exists in builds made for
+        // testing (NEXUS_TESTING, set when building into the r2modman profile). The release zip doesn't contain it.
+        // The key is saved next to the login, outside the mod profile, so exporting a profile never includes it.
+        private static string _devApiKey;
+        private string DevKeyFile => Path.Combine(Path.GetDirectoryName(_tokenFile), "nexus-testing-key.txt");
+
+#if NEXUS_TESTING
+        public static bool TestingKeyAllowed => true;
+#else
+        public static bool TestingKeyAllowed => false;
+#endif
+
+        public static bool UsesDevApiKey => _devApiKey != null;
+
+        /// <summary>False until the app has a client id from Nexus Mods (or a testing key is set).</summary>
+        public static bool Available => ClientId.Length > 0 || UsesDevApiKey;
+
+        /// <summary>Adds the right credentials to a Nexus Mods REST request.</summary>
+        public static void Authorize(UnityWebRequest req, string token)
+        {
+            if (UsesDevApiKey) req.SetRequestHeader("apikey", token);
+            else req.SetRequestHeader("Authorization", "Bearer " + token);
+        }
 
         public bool LoggedIn => State == NexusLoginState.LoggedIn;
 
@@ -70,7 +93,82 @@ namespace InGameModBrowser.Nexus
             _host = host;
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InGameModManager");
             _tokenFile = Path.Combine(dir, "nexus-login.json");
+            if (TestingKeyAllowed)
+            {
+                try
+                {
+                    var saved = File.Exists(DevKeyFile) ? File.ReadAllText(DevKeyFile).Trim() : "";
+                    if (saved.Length > 0) { UseDevApiKey(saved); return; }
+                }
+                catch (Exception e) { Plugin.Log.LogWarning($"Couldn't read the testing API key: {e.Message}"); }
+            }
             LoadSaved();
+        }
+
+        /// <summary>Testing builds: use (and remember) a personal API key instead of logging in.</summary>
+        public void SetDevApiKey(string key)
+        {
+            key = key?.Trim() ?? "";
+            if (!TestingKeyAllowed || key.Length == 0) return;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(DevKeyFile));
+                File.WriteAllText(DevKeyFile, key);
+            }
+            catch (Exception e) { Plugin.Log.LogWarning($"Couldn't save the testing API key: {e.Message}"); }
+            UseDevApiKey(key);
+        }
+
+        /// <summary>Forgets the testing key and goes back to the normal login (if any).</summary>
+        public void ClearDevApiKey()
+        {
+            try { if (File.Exists(DevKeyFile)) File.Delete(DevKeyFile); }
+            catch (Exception e) { Plugin.Log.LogWarning($"Couldn't delete the testing API key: {e.Message}"); }
+            _devApiKey = null;
+            State = NexusLoginState.LoggedOut;
+            UserName = null;
+            IsPremium = false;
+            Error = null;
+            LoadSaved();
+        }
+
+        private void UseDevApiKey(string key)
+        {
+            _devApiKey = key;
+            State = NexusLoginState.LoggedIn;
+            UserName = "(checking key…)";
+            IsPremium = false;
+            Error = null;
+            _host.StartCoroutine(ValidateDevApiKey(key));
+        }
+
+        private IEnumerator ValidateDevApiKey(string key)
+        {
+            using (var req = UnityWebRequest.Get("https://api.nexusmods.com/v1/users/validate.json"))
+            {
+                NexusClient.SetHeaders(req);
+                req.SetRequestHeader("apikey", key);
+                yield return req.SendWebRequest();
+                if (_devApiKey != key) yield break; // changed meanwhile
+                if (req.result != UnityWebRequest.Result.Success)
+                {
+                    State = NexusLoginState.LoggedOut;
+                    UserName = null;
+                    Error = req.responseCode == 401
+                        ? "Nexus Mods refused that API key. Check you copied all of it."
+                        : $"Couldn't check the API key: {req.error}";
+                    Plugin.Log.LogWarning(Error);
+                    yield break;
+                }
+                try
+                {
+                    var json = JObject.Parse(req.downloadHandler.text);
+                    UserName = (string)json["name"] ?? "unknown";
+                    IsPremium = (bool?)json["is_premium"] ?? false;
+                }
+                catch (Exception e) { Plugin.Log.LogWarning($"Bad Nexus key check reply: {e.Message}"); }
+                Plugin.Log.LogInfo($"Using a personal Nexus Mods API key for testing ({UserName}, Premium: {IsPremium}).");
+            }
         }
 
         // ---------------------------------------------------------------- login
@@ -271,6 +369,7 @@ namespace InGameModBrowser.Nexus
         public IEnumerator WithAccessToken(Action<string> onToken, Action<string> onError)
         {
             if (!LoggedIn) { onError("Log in with Nexus Mods first."); yield break; }
+            if (UsesDevApiKey) { onToken(_devApiKey); yield break; }
 
             if (DateTime.UtcNow > _expiresUtc - TimeSpan.FromMinutes(1))
             {
@@ -356,6 +455,11 @@ namespace InGameModBrowser.Nexus
 
         public void Logout()
         {
+            if (UsesDevApiKey)
+            {
+                ClearDevApiKey();
+                return;
+            }
             if (_refreshToken != null && Available)
                 _host.StartCoroutine(Revoke(_refreshToken));
             ForgetLogin();

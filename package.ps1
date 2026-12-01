@@ -28,7 +28,7 @@ try { if ($icon.Width -ne 256 -or $icon.Height -ne 256) { $problems += "icon.png
 if ($problems) { $problems | ForEach-Object { Write-Host "ERROR: $_" -ForegroundColor Red }; exit 1 }
 
 # ---- build without copying into the dev profile
-dotnet build (Join-Path $root 'InGameModBrowser.csproj') -c $Configuration -nologo -p:DeployToProfile=false | Out-Host
+dotnet build (Join-Path $root 'InGameModBrowser.csproj') -c $Configuration -nologo -p:DeployToProfile=false -p:NexusTestingKey=false | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 $pluginDll = Join-Path $root "bin\$Configuration\netstandard2.1\InGameModManager.dll"
 $patcherDll = Join-Path $root "Patcher\bin\$Configuration\netstandard2.1\InGameModManager.Patcher.dll"

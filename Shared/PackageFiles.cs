@@ -157,6 +157,9 @@ namespace InGameModBrowser.Shared
             /// </summary>
             public bool IsLoose;
 
+            /// <summary>The zip has a manifest.json, but install it with <see cref="Manifest"/> written over it.</summary>
+            public bool RewriteManifest;
+
             /// <summary>File names of the .dll files in the zip (lower case), to spot a mod that's already installed.</summary>
             public List<string> Dlls = new List<string>();
         }

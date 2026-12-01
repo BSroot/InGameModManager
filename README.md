@@ -13,6 +13,9 @@ Find, install and manage Thunderstore mods without leaving Valheim.
 - **Download on Nexus** opens the file on the website; install the downloaded zip with **Import local mod**.
 - Nexus Premium members can log in with Nexus Mods and install straight from the tab. You log in on the Nexus
   Mods website, so the game never sees your password, and the login is saved only on your PC.
+- Optional: turn on **Install from the “Mod Manager Download” button** and that button on nexusmods.com sends the
+  mod straight into the game (works without Premium once you're logged in). Turning it off gives the button back to
+  whichever mod manager had it before.
 - Mods installed from Nexus Mods show when a newer version is out.
 
 ### Installed

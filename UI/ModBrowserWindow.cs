@@ -206,6 +206,8 @@ namespace InGameModBrowser.UI
             if (Installer.RestartRequired) DrawRestartBanner();
             if (Installer.CurrentTask != null) GUILayout.Label(Installer.CurrentTask, _banner);
             if (Installer.LastError != null) GUILayout.Label(Installer.LastError, _error);
+            if (Installer.ReinstallPrompt != null) DrawReinstallPrompt(Installer.ReinstallPrompt);
+            if (Installer.DependencyPrompt != null) DrawDependencyPrompt(Installer.DependencyPrompt);
 
             if (_tab == Tab.Installed)
             {
@@ -486,6 +488,15 @@ namespace InGameModBrowser.UI
             GUILayout.EndScrollView();
         }
 
+        private static readonly List<(string Dependency, bool Found)> NoMissing = new List<(string Dependency, bool Found)>();
+
+        /// <summary>"Owner-Name-1.2.3" → "Name".</summary>
+        private static string DependencyName(string dependency)
+        {
+            var full = PackageFiles.FullNameFromDependency(dependency);
+            return PackageFiles.TrySplitFullName(full, out _, out var name) ? name : full;
+        }
+
         private void DrawInstalledRow(InstalledPackage p)
         {
             var pending = Installer.PendingFor(p.FullName);
@@ -493,6 +504,9 @@ namespace InGameModBrowser.UI
             var fromNexus = ModInstaller.NexusModId(p) != null;
             var nexusUpdate = fromNexus && p.Enabled && pending == null ? NexusUpdate(p) : null;
             var dependents = Installer.Dependents(p.FullName);
+            var missing = p.Enabled ? Installer.MissingFor(p) : NoMissing;
+            var installable = missing.Count(m => m.Found);
+            var fetchingMissing = missing.Count > 0 && Installer.AnyWorking(missing);
 
             GUILayout.BeginHorizontal(_row);
             var catalog = Client.Find(p.FullName);
@@ -508,6 +522,10 @@ namespace InGameModBrowser.UI
                             (update != null && pending == null ? $"  ·  <color=#7fd17f>v{update.Version} available</color>" : "") +
                             (nexusUpdate != null ? $"  ·  <color=#7fd17f>v{nexusUpdate} on Nexus Mods</color>" : "") +
                             (dependents.Count > 0 ? $"  ·  required by {string.Join(", ", dependents.Select(Pretty))}" : ""), _tag);
+            if (missing.Count > 0)
+                GUILayout.Label("<color=#e07a7a>Missing:</color> " + string.Join(", ", missing.Select(m =>
+                    Pretty(DependencyName(m.Dependency)) +
+                    (m.Found || Client.State != LoadState.Ready ? "" : " <color=#9aa4ad>(not on Thunderstore)</color>"))), _tag);
             var expanded = _expanded.Contains(p.FullName);
             if (!string.IsNullOrEmpty(p.Description))
                 GUILayout.Label(expanded ? p.Description : Truncate(p.Description, 180), _desc);
@@ -544,6 +562,14 @@ namespace InGameModBrowser.UI
             }
             else
             {
+                if (fetchingMissing)
+                {
+                    GUI.enabled = false;
+                    GUILayout.Button("Installing missing…", GUILayout.Height(30));
+                    GUI.enabled = true;
+                }
+                else if (installable > 0 && GUILayout.Button(installable == 1 ? "Install missing" : $"Install missing ({installable})", GUILayout.Height(30)))
+                    Installer.InstallMissing(p);
                 if (update != null && p.Enabled && GUILayout.Button($"Update to v{update.Version}", GUILayout.Height(30)))
                     Installer.Update(update);
                 if (nexusUpdate != null)

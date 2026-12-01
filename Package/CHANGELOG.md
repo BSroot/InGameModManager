@@ -5,6 +5,13 @@
 - **Nexus Mods** tab: search Valheim mods on Nexus Mods and see their files. **Download on Nexus** opens a file on
   the website; Nexus Premium members can log in with Nexus Mods and install directly.
 - Mods installed from Nexus Mods are checked for newer versions on Nexus Mods.
+- Installing a Nexus Mods file that lists dependencies (a Thunderstore-style package) asks before finishing when
+  some aren't installed, and can install them from Thunderstore.
+- The **Installed** tab shows any dependencies a mod is missing, with an **Install missing** button that gets them
+  from Thunderstore.
+- Optional handling of nxm:// links: the **Mod Manager Download** button on nexusmods.com installs into the game
+  (any logged-in account). Off by default; turning it off restores the previous handler.
+- Nexus Mods thumbnails now show (they're WebP images, which the game can't load on its own).
 - **Import local mod** also accepts plain BepInEx mod zips without a `manifest.json` (most Nexus Mods downloads),
   and refuses BepInEx itself or a mod that's already installed under another name.
 

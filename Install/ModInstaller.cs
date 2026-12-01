@@ -82,6 +82,7 @@ namespace InGameModBrowser.Install
         {
             _installed = PackageFiles.ReadInstalled(_root)
                 .ToDictionary(p => p.FullName, StringComparer.OrdinalIgnoreCase);
+            _missing = null;
         }
 
         public InstallStatus GetStatus(PackageInfo p)
@@ -327,6 +328,48 @@ namespace InGameModBrowser.Install
             _installed.Values.FirstOrDefault(p => NexusModId(p) == modId);
 
         /// <summary>
+        /// The installed copy of a Nexus Mods mod: one installed from Nexus Mods, or the same mod installed another way
+        /// (usually from Thunderstore). Thunderstore copies are matched by name: "Epic Loot" = EpicLoot, and when the
+        /// uploader is also the package owner, "Jotunn the Valheim Library" = ValheimModding-Jotunn. Whole words only,
+        /// so the old "JotunnLib" doesn't match Jotunn.
+        /// </summary>
+        public InstalledPackage FindInstalledCopy(Nexus.NexusMod mod)
+        {
+            var fromNexus = FindNexusInstall(mod.ModId);
+            if (fromNexus != null) return fromNexus;
+
+            var owners = new[] { mod.Uploader?.Name, mod.Author }.Select(Squash).Where(o => o.Length > 0).ToList();
+            var words = (mod.Name ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Select(Squash).Where(w => w.Length > 0).ToList();
+            var whole = string.Concat(words);
+            if (whole.Length == 0) return null;
+
+            InstalledPackage prefixMatch = null;
+            foreach (var p in _installed.Values)
+            {
+                if (NexusModId(p) != null) continue; // from a different Nexus mod
+                var name = Squash(p.Name);
+                if (name.Length == 0) continue;
+                if (name == whole) return p;
+
+                if (prefixMatch == null && owners.Contains(Squash(p.Owner)))
+                {
+                    var prefix = "";
+                    foreach (var w in words.Take(words.Count - 1))
+                    {
+                        prefix += w;
+                        if (prefix == name) { prefixMatch = p; break; }
+                        if (prefix.Length >= name.Length) break;
+                    }
+                }
+            }
+            return prefixMatch;
+        }
+
+        /// <summary>Lower case letters and digits only: "Valheim Modding" and "ValheimModding" compare equal.</summary>
+        private static string Squash(string s) =>
+            new string((s ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+        /// <summary>
         /// An installed package (other than <paramref name="except"/>) that ships one of these .dll files: the same
         /// mod installed under another name, e.g. once from Thunderstore and once from Nexus Mods.
         /// </summary>
@@ -395,9 +438,9 @@ namespace InGameModBrowser.Install
             CurrentTask = $"Importing {info.Manifest.Name} {version}…";
             yield return null;
 
-            if (info.IsLoose)
+            if (info.IsLoose || info.RewriteManifest)
             {
-                // No manifest.json: install a copy with one added, so the mod is managed like any other package.
+                // No manifest.json (or one to replace): install a copy with ours, so the mod is managed like any other package.
                 Exception failure = null;
                 var managed = Path.Combine(_downloadDir, $"{fullName}-{version}-managed.zip");
                 var source = zipPath;
@@ -482,23 +525,61 @@ namespace InGameModBrowser.Install
             }
 
             if (installDependencies)
-            {
-                var plan = new InstallPlan();
-                var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { fullName };
-                foreach (var dep in info.Manifest.Dependencies ?? new List<string>())
-                {
-                    if (string.IsNullOrEmpty(dep)) continue;
-                    var depName = PackageFiles.FullNameFromDependency(dep);
-                    if (IsInstalled(depName) || visited.Contains(depName)) continue;
-                    var pkg = _client.Find(depName);
-                    if (pkg == null) plan.Unresolved.Add(dep);
-                    else Visit(pkg, plan, visited);
-                }
-                if (plan.Unresolved.Count > 0)
-                    Plugin.Log.LogWarning($"{fullName}: dependencies not found on Thunderstore: {string.Join(", ", plan.Unresolved)}");
-                Install(plan);
-            }
+                InstallDependencies(fullName, info.Manifest.Dependencies);
         }
+
+        /// <summary>Installs from Thunderstore whichever of these dependencies (and their own) aren't installed.</summary>
+        private void InstallDependencies(string fullName, IEnumerable<string> dependencies)
+        {
+            var plan = new InstallPlan();
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { fullName };
+            foreach (var dep in dependencies ?? Enumerable.Empty<string>())
+            {
+                if (string.IsNullOrEmpty(dep)) continue;
+                var depName = PackageFiles.FullNameFromDependency(dep);
+                if (IsInstalled(depName) || visited.Contains(depName)) continue;
+                var pkg = _client.Find(depName);
+                if (pkg == null) plan.Unresolved.Add(dep);
+                else Visit(pkg, plan, visited);
+            }
+            if (plan.Unresolved.Count > 0)
+                Plugin.Log.LogWarning($"{fullName}: dependencies not found on Thunderstore: {string.Join(", ", plan.Unresolved)}");
+            Install(plan);
+        }
+
+        // ---------------------------------------------------------------- missing dependencies of installed mods
+
+        private Dictionary<string, List<(string Dependency, bool Found)>> _missing;
+        private int _missingRevision = -1;
+
+        /// <summary>
+        /// Dependencies of an installed mod that aren't installed (Found = available on Thunderstore). Worked out once
+        /// per change to the installed list or the Thunderstore catalog, not every frame.
+        /// </summary>
+        public List<(string Dependency, bool Found)> MissingFor(InstalledPackage p)
+        {
+            if (_missing == null || _missingRevision != _client.Revision)
+            {
+                _missing = new Dictionary<string, List<(string, bool)>>(StringComparer.OrdinalIgnoreCase);
+                _missingRevision = _client.Revision;
+            }
+            if (!_missing.TryGetValue(p.FullName, out var list))
+            {
+                list = p.Dependencies
+                    .Where(d => !string.IsNullOrEmpty(d))
+                    .Where(d => !IsInstalled(PackageFiles.FullNameFromDependency(d)))
+                    .Select(d => (d, _client.Find(PackageFiles.FullNameFromDependency(d)) != null))
+                    .ToList();
+                _missing[p.FullName] = list;
+            }
+            return list;
+        }
+
+        /// <summary>True while any of these dependencies is being downloaded.</summary>
+        public bool AnyWorking(IEnumerable<(string Dependency, bool Found)> missing) =>
+            missing.Any(m => _inProgress.Contains(PackageFiles.FullNameFromDependency(m.Dependency)));
+
+        public void InstallMissing(InstalledPackage p) => InstallDependencies(p.FullName, p.Dependencies);
 
         private void AbortInstall(InstallPlan plan, string message)
         {

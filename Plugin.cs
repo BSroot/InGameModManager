@@ -30,6 +30,7 @@ namespace InGameModBrowser
         internal ThunderstoreClient Client;
         internal NexusClient Nexus;
         internal NexusAuth NexusLogin;
+        internal NxmHandler NxmLinks;
         internal ModInstaller Installer;
         internal ModBrowserWindow Window;
         internal IconCache Icons;
@@ -69,6 +70,7 @@ namespace InGameModBrowser
             Installer = new ModInstaller(this, Client, cacheDir);
             Nexus = new NexusClient(this);
             NexusLogin = new NexusAuth(this);
+            NxmLinks = new NxmHandler();
             Icons = new IconCache(this, cacheDir);
             Window = gameObject.AddComponent<ModBrowserWindow>();
 
@@ -115,6 +117,39 @@ namespace InGameModBrowser
         {
             // Group and attribute captured log events on the main thread, even while the window is closed.
             Logs?.Pump();
+
+            // Links from the "Mod Manager Download" button on nexusmods.com (only arrive once that's turned on).
+            if (NxmLinks != null && Installer != null)
+            {
+                foreach (var link in NxmLinks.TakeQueued())
+                {
+                    Log.LogInfo($"Nexus Mods link received: {link}");
+                    Installer.InstallFromNxm(link, NexusLogin, Nexus);
+                    Notify(Installer.LastError ?? "Installing a mod from Nexus Mods… (see Mods → Installed)");
+                }
+            }
+
+            // A Nexus install paused to ask about dependencies; the question is in the Mods window.
+            var prompt = Installer?.DependencyPrompt;
+            if (prompt != null && !ReferenceEquals(prompt, _announcedPrompt))
+                Notify($"{prompt.ModName} needs other mods. Open Mods to finish installing it.");
+            _announcedPrompt = prompt;
+
+            var reinstall = Installer?.ReinstallPrompt;
+            if (reinstall != null && !ReferenceEquals(reinstall, _announcedReinstall))
+                Notify(reinstall.SameVersion
+                    ? $"{reinstall.ModName} v{reinstall.InstalledVersion} is already installed. Open Mods to reinstall or keep it."
+                    : $"A newer {reinstall.ModName} (v{reinstall.InstalledVersion}) is installed. Open Mods to confirm the older version.");
+            _announcedReinstall = reinstall;
+        }
+
+        private object _announcedPrompt, _announcedReinstall;
+
+        /// <summary>A short message in the middle of the screen when in game (logged either way).</summary>
+        internal static void Notify(string message)
+        {
+            Log.LogInfo(message);
+            if (MessageHud.instance != null) MessageHud.instance.ShowMessage(MessageHud.MessageType.Center, message);
         }
 
         private void OnDestroy()

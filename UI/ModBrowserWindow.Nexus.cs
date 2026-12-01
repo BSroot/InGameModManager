@@ -32,7 +32,9 @@ namespace InGameModBrowser.UI
 
         private void DrawNexus()
         {
+            DrawNexusTestingKey();
             DrawNexusAccount();
+            DrawNxmSetting();
             GUILayout.Space(4);
 
             GUILayout.BeginHorizontal();
@@ -122,7 +124,8 @@ namespace InGameModBrowser.UI
                     GUILayout.Label("Logging in…", _banner);
                     break;
                 case NexusLoginState.LoggedIn:
-                    GUILayout.Label($"Logged in to Nexus Mods as {NexusLogin.UserName}" + (NexusLogin.IsPremium ? "  ·  Premium" : ""), _tag);
+                    GUILayout.Label($"Logged in to Nexus Mods as {NexusLogin.UserName}" + (NexusLogin.IsPremium ? "  ·  Premium" : "") +
+                                    (NexusAuth.UsesDevApiKey ? "  ·  personal API key (testing)" : ""), _tag);
                     GUILayout.Label(NexusLogin.IsPremium
                         ? "Mods can be installed straight from this tab."
                         : "Nexus Mods only allows direct downloads for Premium members. Use “Download on Nexus”, then Installed → Import local mod….", _meta);
@@ -147,12 +150,121 @@ namespace InGameModBrowser.UI
                     GUI.enabled = true;
                     break;
                 case NexusLoginState.LoggedIn:
-                    if (GUILayout.Button("Log out", GUILayout.Width(150), GUILayout.Height(30))) NexusLogin.Logout();
+                    if (GUILayout.Button(NexusAuth.UsesDevApiKey ? "Remove key" : "Log out", GUILayout.Width(150), GUILayout.Height(30)))
+                        NexusLogin.Logout();
                     break;
                 default:
                     if (GUILayout.Button("Log in with Nexus Mods", GUILayout.Width(190), GUILayout.Height(30))) NexusLogin.Login();
                     break;
             }
+            GUILayout.EndHorizontal();
+        }
+
+#if NEXUS_TESTING
+        private string _nxDevKey = "";
+#endif
+
+        /// <summary>A Nexus install paused because the same or a newer version is already installed: confirm first.</summary>
+        private void DrawReinstallPrompt(Install.ModInstaller.NexusReinstallPrompt prompt)
+        {
+            GUILayout.BeginVertical(_row);
+            GUILayout.Label(prompt.SameVersion
+                ? $"{prompt.ModName} v{prompt.InstalledVersion} is already installed. Reinstall it?"
+                : $"{prompt.ModName} v{prompt.InstalledVersion} is installed. Replace it with the older v{prompt.NewVersion}?", _tag);
+            if (!prompt.InstalledEnabled)
+                GUILayout.Label("The installed copy is disabled.", _meta);
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(prompt.SameVersion ? "Reinstall" : $"Install v{prompt.NewVersion}", GUILayout.Width(160), GUILayout.Height(28)))
+                Installer.AnswerReinstallPrompt(true);
+            if (GUILayout.Button($"Keep v{prompt.InstalledVersion}", GUILayout.Width(160), GUILayout.Height(28)))
+                Installer.AnswerReinstallPrompt(false);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+        }
+
+        /// <summary>A Nexus install paused because the mod needs others that aren't installed: ask what to do.</summary>
+        private void DrawDependencyPrompt(Install.ModInstaller.NexusDependencyPrompt prompt)
+        {
+            GUILayout.BeginVertical(_row);
+            GUILayout.Label($"{prompt.ModName} needs these mods, which aren't installed:", _tag);
+            foreach (var (dep, found) in prompt.Missing)
+                GUILayout.Label("  • " + dep + (found ? "  <color=#9aa4ad>(from Thunderstore)</color>" : "  <color=#e07a7a>(not on Thunderstore)</color>"), _meta);
+            if (!prompt.AnyFound)
+                GUILayout.Label("None of them are on Thunderstore, so you'll need to install them yourself or the mod may not load.", _meta);
+            else if (prompt.Missing.Any(m => !m.Found))
+                GUILayout.Label("The ones not on Thunderstore need installing yourself.", _meta);
+
+            GUILayout.BeginHorizontal();
+            if (prompt.AnyFound && GUILayout.Button("Install with dependencies", GUILayout.Width(200), GUILayout.Height(28)))
+                Installer.AnswerDependencyPrompt(true);
+            if (GUILayout.Button(prompt.AnyFound ? "Install without" : "Install anyway", GUILayout.Width(140), GUILayout.Height(28)))
+                Installer.AnswerDependencyPrompt(false);
+            if (GUILayout.Button("Cancel", GUILayout.Width(100), GUILayout.Height(28)))
+                Installer.CancelDependencyPrompt();
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+        }
+
+        /// <summary>Testing builds only: paste a personal Nexus Mods API key instead of logging in.</summary>
+        private void DrawNexusTestingKey()
+        {
+#if NEXUS_TESTING
+            if (NexusAuth.UsesDevApiKey) return;
+            GUILayout.BeginHorizontal(_row);
+            GUILayout.Label("Testing build · personal API key:", GUILayout.Width(210));
+            _nxDevKey = GUILayout.PasswordField(_nxDevKey, '•', GUILayout.MinWidth(200), GUILayout.ExpandWidth(true));
+            GUI.enabled = _nxDevKey.Trim().Length > 0;
+            if (GUILayout.Button("Use key", GUILayout.Width(100)))
+            {
+                NexusLogin.SetDevApiKey(_nxDevKey);
+                _nxDevKey = "";
+            }
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
+#endif
+        }
+
+        /// <summary>Opt-in: make the website's "Mod Manager Download" button install into this game.</summary>
+        private void DrawNxmSetting()
+        {
+            if (!NxmHandler.Supported) return;
+            var nxm = Plugin.Instance.NxmLinks;
+
+            GUILayout.BeginHorizontal(_row);
+            GUILayout.BeginVertical();
+            var on = nxm.IsRegistered;
+            var wanted = GUILayout.Toggle(on, " Install from the “Mod Manager Download” button on nexusmods.com");
+            if (wanted != on)
+            {
+                if (wanted) nxm.Register();
+                else nxm.Unregister();
+                on = nxm.IsRegistered;
+            }
+
+            string note;
+            if (on)
+            {
+                var previous = nxm.PreviousHandler;
+                note = "Clicking the button sends the mod here; it's installed while Valheim is running (or the next time it starts). " +
+                       (previous != null
+                           ? "Turning this off gives the links back to the app that had them before."
+                           : "Turning this off removes the link handler again.");
+                if (!NexusAuth.Available || !NexusLogin.LoggedIn)
+                    note += NexusAuth.Available ? " You also need to log in above." : " It also needs a Nexus Mods login, which isn't available in this version yet.";
+            }
+            else
+            {
+                var current = nxm.CurrentHandler;
+                note = current != null
+                    ? "Nexus Mods links currently open another app (" + Truncate(current, 90) + "). Turning this on sends them here instead; turning it off again gives them back."
+                    : "Turning this on lets nexusmods.com send mods straight to this game.";
+            }
+            GUILayout.Label(note, _meta);
+            if (nxm.Error != null) GUILayout.Label(nxm.Error, _error);
+            GUILayout.EndVertical();
             GUILayout.EndHorizontal();
         }
 
@@ -172,7 +284,7 @@ namespace InGameModBrowser.UI
             GUILayout.FlexibleSpace();
 
             GUILayout.BeginVertical(GUILayout.Width(150));
-            var installed = Installer.FindNexusInstall(mod.ModId);
+            var installed = Installer.FindInstalledCopy(mod);
             if (Installer.IsWorkingOnNexus(mod.ModId) || (installed != null && Installer.IsWorking(installed.FullName)))
             {
                 GUI.enabled = false;
@@ -186,6 +298,8 @@ namespace InGameModBrowser.UI
                     _tab = Tab.Installed;
                     Installer.Refresh();
                 }
+                if (Install.ModInstaller.NexusModId(installed) == null)
+                    GUILayout.Label(Client.Find(installed.FullName) != null ? "installed from Thunderstore" : "installed separately", _meta);
             }
             if (GUILayout.Button(expanded ? "Less ▴" : "Files ▾", GUILayout.Height(28)))
             {

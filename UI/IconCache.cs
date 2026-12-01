@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Threading;
+using InGameModBrowser.Imaging;
 using InGameModBrowser.Thunderstore;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -126,20 +128,45 @@ namespace InGameModBrowser.UI
                 }
             }
 
+            // Unity only reads PNG/JPG; Nexus serves WebP. Decode those on a worker thread.
+            byte[] rgba = null;
+            int width = 0, height = 0;
+            if (WebPDecoder.IsWebP(bytes))
+            {
+                var input = bytes;
+                bool done = false;
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { rgba = FlipRows(WebPDecoder.Decode(input, out width, out height), width, height); }
+                    catch (Exception) { rgba = null; }
+                    finally { done = true; }
+                });
+                while (!Volatile.Read(ref done)) yield return null;
+                if (rgba == null) bytes = null;
+            }
+
             _loading.Remove(r.Key);
 
-            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+            Texture2D tex;
+            if (rgba != null)
             {
-                hideFlags = HideFlags.HideAndDontSave,
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp,
-            };
-            if (bytes == null || !tex.LoadImage(bytes, markNonReadable: true))
-            {
-                UnityEngine.Object.Destroy(tex);
-                _failed.Add(r.Key);
-                yield break;
+                tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                tex.LoadRawTextureData(rgba);
+                tex.Apply(false, makeNoLongerReadable: true);
             }
+            else
+            {
+                tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                if (bytes == null || !tex.LoadImage(bytes, markNonReadable: true))
+                {
+                    UnityEngine.Object.Destroy(tex);
+                    _failed.Add(r.Key);
+                    yield break;
+                }
+            }
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
 
             _textures[r.Key] = _lru.AddFirst(new KeyValuePair<string, Texture2D>(r.Key, tex));
             while (_lru.Count > MaxTextures)
@@ -149,6 +176,16 @@ namespace InGameModBrowser.UI
                 _textures.Remove(last.Value.Key);
                 UnityEngine.Object.Destroy(last.Value.Value);
             }
+        }
+
+        /// <summary>Unity textures start at the bottom row; decoded images start at the top.</summary>
+        private static byte[] FlipRows(byte[] rgba, int width, int height)
+        {
+            int stride = width * 4;
+            var flipped = new byte[rgba.Length];
+            for (int y = 0; y < height; y++)
+                Buffer.BlockCopy(rgba, y * stride, flipped, (height - 1 - y) * stride, stride);
+            return flipped;
         }
 
         private static string SafeFileName(string key) => Regex.Replace(key, @"[^A-Za-z0-9_.\-]", "_");
