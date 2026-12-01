@@ -152,11 +152,19 @@ namespace InGameModBrowser.Nexus
                 if (_devApiKey != key) yield break; // changed meanwhile
                 if (req.result != UnityWebRequest.Result.Success)
                 {
+                    // Drop the key so the key box shows again (with this message) instead of the login screen.
+                    _devApiKey = null;
                     State = NexusLoginState.LoggedOut;
                     UserName = null;
-                    Error = req.responseCode == 401
-                        ? "Nexus Mods refused that API key. Check you copied all of it."
-                        : $"Couldn't check the API key: {req.error}";
+                    var refused = req.responseCode == 401 || req.responseCode == 403;
+                    if (refused)
+                    {
+                        try { if (File.Exists(DevKeyFile)) File.Delete(DevKeyFile); }
+                        catch (Exception e) { Plugin.Log.LogWarning($"Couldn't delete the testing API key: {e.Message}"); }
+                    }
+                    Error = refused
+                        ? "Nexus Mods refused that API key. Copy the whole key from nexusmods.com (Site preferences → API Keys) and paste it again."
+                        : $"Couldn't check the API key ({req.error}). It's still saved; restart the game to try again, or enter it again.";
                     Plugin.Log.LogWarning(Error);
                     yield break;
                 }

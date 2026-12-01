@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- Fixed the API key box disappearing (replaced by "Log in with Nexus Mods") when Nexus Mods didn't accept a key.
+  The box comes back with the reason shown.
+
 ## 0.1.4
 
 - On Steam Deck, tapping a text box in the mod window opens Steam's keyboard, and the text you enter goes into the box.

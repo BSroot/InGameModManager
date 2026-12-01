@@ -124,6 +124,7 @@ namespace InGameModBrowser.UI
             {
                 GUILayout.Label("Browse Nexus Mods here. To install a mod, use “Download on Nexus”, then Installed → Import local mod… " +
                                 "(logging in with Nexus Mods isn't available in this version yet).", _meta);
+                if (NexusLogin.Error != null) GUILayout.Label(NexusLogin.Error, _error);
                 GUILayout.EndVertical();
                 GUILayout.EndHorizontal();
                 return;

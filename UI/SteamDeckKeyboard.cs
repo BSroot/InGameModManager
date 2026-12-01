@@ -14,6 +14,7 @@ namespace InGameModBrowser.UI
         private static bool? _onDeck;
         private static object _callback; // keeps the Steam callback alive
         private static Action<string> _onSubmit;
+        private static bool _loggedRefusal;
 
         public static bool IsOpen => _onSubmit != null;
 
@@ -42,7 +43,15 @@ namespace InGameModBrowser.UI
             if (IsOpen) return true;
             try
             {
-                if (!SteamShow(description, text ?? "", password, maxLength > 0 ? maxLength : 512)) return false;
+                if (!SteamShow(description, text ?? "", password, maxLength > 0 ? maxLength : 512))
+                {
+                    if (!_loggedRefusal)
+                    {
+                        _loggedRefusal = true;
+                        Plugin.Log.LogInfo("Steam didn't show its keyboard dialog (it usually only does in Game Mode).");
+                    }
+                    return false;
+                }
                 _onSubmit = onSubmit;
                 return true;
             }
