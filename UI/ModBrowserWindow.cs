@@ -209,6 +209,29 @@ namespace InGameModBrowser.UI
             if (Installer.ReinstallPrompt != null) DrawReinstallPrompt(Installer.ReinstallPrompt);
             if (Installer.DependencyPrompt != null) DrawDependencyPrompt(Installer.DependencyPrompt);
 
+            // An exception here would otherwise stop the whole window from drawing, every frame.
+            try
+            {
+                DrawTab();
+            }
+            catch (Exception e) when (!(e is ExitGUIException))
+            {
+                var message = $"{_tab} tab failed to draw: {e.GetType().Name}: {e.Message}";
+                if (message != _lastDrawError)
+                {
+                    _lastDrawError = message;
+                    Plugin.Log.LogError(message + "\n" + e.StackTrace);
+                }
+                GUILayout.Label("Something went wrong showing this tab. Details are in the BepInEx log.", _error);
+            }
+
+            GUI.DragWindow(new Rect(0, 0, 10000, 22));
+        }
+
+        private string _lastDrawError;
+
+        private void DrawTab()
+        {
             if (_tab == Tab.Installed)
             {
                 DrawInstalled();
@@ -246,8 +269,6 @@ namespace InGameModBrowser.UI
                         break;
                 }
             }
-
-            GUI.DragWindow(new Rect(0, 0, 10000, 22));
         }
 
         private void DrawToolbar()

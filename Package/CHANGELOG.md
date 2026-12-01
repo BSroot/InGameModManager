@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
+
+- Fixed the window disappearing on Steam Deck and Linux when opening the **Nexus Mods** tab. If a tab ever fails
+  to draw, it now shows a message instead of hiding the whole window.
 
 - **Nexus Mods** tab: search Valheim mods on Nexus Mods and see their files. **Download on Nexus** opens a file on
   the website; Nexus Premium members can log in with Nexus Mods and install directly.

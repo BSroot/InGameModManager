@@ -46,7 +46,7 @@ namespace InGameModBrowser.Nexus
             get
             {
                 try { return File.Exists(_previousFile) ? NullIfEmpty(File.ReadAllText(_previousFile).Trim()) : null; }
-                catch (IOException) { return null; }
+                catch (Exception) { return null; }
             }
         }
 
@@ -70,9 +70,21 @@ namespace InGameModBrowser.Nexus
             }
         }
 
+        /// <summary>
+        /// Re-reads who handles nxm links. Never throws: it's called while the window is drawn, and an exception there
+        /// would stop the whole window from drawing (e.g. on Linux when xdg-mime is missing or fails).
+        /// </summary>
         public void Refresh()
         {
-            _currentHandler = Supported ? QueryHandler() : null;
+            try
+            {
+                _currentHandler = Supported ? QueryHandler() : null;
+            }
+            catch (Exception e)
+            {
+                _currentHandler = null;
+                Plugin.Log.LogWarning($"Couldn't check which app handles Nexus Mods links: {e.Message}");
+            }
             _registered = _currentHandler != null && IsOurs(_currentHandler);
         }
 
@@ -264,6 +276,19 @@ namespace InGameModBrowser.Nexus
             return sb.ToString();
         }
 
+        /// <summary>
+        /// The game runs with BepInEx preloaded (LD_PRELOAD) and Steam's runtime libraries first in LD_LIBRARY_PATH.
+        /// System tools like xdg-mime can fail with those, so they get the system's own environment instead.
+        /// </summary>
+        private static void CleanLinuxEnvironment(ProcessStartInfo psi)
+        {
+            var env = psi.EnvironmentVariables;
+            env.Remove("LD_PRELOAD");
+            var system = Environment.GetEnvironmentVariable("SYSTEM_LD_LIBRARY_PATH");
+            if (!string.IsNullOrEmpty(system)) env["LD_LIBRARY_PATH"] = system;
+            else env.Remove("LD_LIBRARY_PATH");
+        }
+
         private static string Run(string file, string args, bool throwOnError = true)
         {
             var psi = new ProcessStartInfo(file, args)
@@ -273,6 +298,7 @@ namespace InGameModBrowser.Nexus
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
+            if (!IsWindows) CleanLinuxEnvironment(psi);
             using (var p = Process.Start(psi))
             {
                 var output = p.StandardOutput.ReadToEnd();
