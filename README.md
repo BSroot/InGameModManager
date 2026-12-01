@@ -8,10 +8,17 @@ Find, install and manage Thunderstore mods without leaving Valheim.
 - Search for mods available on Thunderstore Valheim and install directly from within the game.
 - NSFW packages are hidden unless you turn them on.
 
+### Nexus Mods
+- Search Valheim mods on Nexus Mods and see each mod's files.
+- **Download on Nexus** opens the file on the website; install the downloaded zip with **Import local mod**.
+- Nexus Premium members can log in with Nexus Mods and install straight from the tab. You log in on the Nexus
+  Mods website, so the game never sees your password, and the login is saved only on your PC.
+- Mods installed from Nexus Mods show when a newer version is out.
+
 ### Installed
 - Every mod in your profile, with **Update**, **Disable/Enable** and **Uninstall**.
 - Warns before you remove a mod that other mods depend on.
-- **Import local mod** installs a mod from a zip on your PC (a Thunderstore package with `manifest.json`), with a
+- **Import local mod** installs a mod from a zip on your PC (a Thunderstore package, or a plain BepInEx mod zip like most Nexus Mods downloads), with a
   built-in file picker that starts in Downloads. It can also install the zip's missing dependencies from
   Thunderstore, and importing a newer zip of an installed mod replaces it.
 - Windows locks the files of mods that are running, so changes to those are queued and applied automatically

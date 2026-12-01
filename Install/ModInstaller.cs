@@ -31,7 +31,7 @@ namespace InGameModBrowser.Install
     /// <see cref="PendingChanges"/> and applied by the preloader patcher on the next launch.
     /// Everything else (disabled mods, mods installed this session) is changed immediately.
     /// </summary>
-    public class ModInstaller
+    public partial class ModInstaller
     {
         private static readonly string[] AlwaysPresent = { "denikson-BepInExPack_Valheim" };
 
@@ -101,6 +101,7 @@ namespace InGameModBrowser.Install
         /// <summary>The catalog entry when it's newer than what's installed.</summary>
         public PackageInfo AvailableUpdate(InstalledPackage p)
         {
+            if (NexusModId(p) != null) return null; // installed from Nexus Mods; its updates come from there
             var latest = _client.Find(p.FullName);
             return latest != null && p.Version != null && PackageFiles.CompareVersions(latest.Version, p.Version) > 0
                 ? latest
@@ -312,14 +313,57 @@ namespace InGameModBrowser.Install
 
         public bool IsInstalledPackage(string fullName) => _installed.ContainsKey(fullName);
 
+        private static readonly System.Text.RegularExpressions.Regex NexusUrl =
+            new System.Text.RegularExpressions.Regex(@"nexusmods\.com/valheim/mods/(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        /// <summary>The Nexus Mods mod id when this package was installed from Nexus Mods (recorded as its website).</summary>
+        public static int? NexusModId(InstalledPackage p)
+        {
+            var m = NexusUrl.Match(p?.WebsiteUrl ?? "");
+            return m.Success && int.TryParse(m.Groups[1].Value, out var id) ? id : (int?)null;
+        }
+
+        public InstalledPackage FindNexusInstall(int modId) =>
+            _installed.Values.FirstOrDefault(p => NexusModId(p) == modId);
+
+        /// <summary>
+        /// An installed package (other than <paramref name="except"/>) that ships one of these .dll files: the same
+        /// mod installed under another name, e.g. once from Thunderstore and once from Nexus Mods.
+        /// </summary>
+        public InstalledPackage FindByDlls(IEnumerable<string> dlls, string except = null)
+        {
+            var wanted = new HashSet<string>(dlls ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+            if (wanted.Count == 0) return null;
+            foreach (var p in _installed.Values)
+            {
+                if (string.Equals(p.FullName, except, StringComparison.OrdinalIgnoreCase)) continue;
+                var dir = Path.Combine(Paths.PluginPath, p.FullName);
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in Directory.GetFiles(dir, "*.dll*", SearchOption.AllDirectories))
+                {
+                    var name = Path.GetFileName(file);
+                    if (name.EndsWith(PackageFiles.DisabledSuffix, StringComparison.OrdinalIgnoreCase))
+                        name = name.Substring(0, name.Length - PackageFiles.DisabledSuffix.Length);
+                    if (wanted.Contains(name)) return p;
+                }
+            }
+            return null;
+        }
+
         /// <summary>
         /// Installs a mod from a zip on disk (like r2modman's "Import local mod"). Replacing an installed mod goes
         /// through the same path as an update, so a loaded mod is swapped on the next launch. The user's zip is
         /// never modified or deleted.
         /// </summary>
-        public void ImportLocal(string zipPath, PackageFiles.ZipInfo info, string owner, bool installDependencies)
+        public void ImportLocal(string zipPath, PackageFiles.ZipInfo info, string owner, bool installDependencies, bool deleteZipWhenDone = false)
         {
             LastError = null;
+            void Fail(string message)
+            {
+                if (deleteZipWhenDone) TryDeleteFile(zipPath); // our own download; the player's zip is never deleted
+                this.Fail(message);
+            }
+
             if (info?.Manifest == null || info.Error != null) { Fail(info?.Error ?? "Not a mod package."); return; }
             if (string.IsNullOrEmpty(owner) || !PackageFiles.ValidNamePart.IsMatch(owner))
             {
@@ -336,15 +380,52 @@ namespace InGameModBrowser.Install
                 Fail($"{other.FullName} is already installed. Uninstall it first, or import with the author \"{other.Owner}\" to replace it.");
                 return;
             }
-            if (!_inProgress.Add(fullName)) return;
+            if (!PackageFiles.ValidNamePart.IsMatch(name ?? ""))
+            {
+                Fail("The mod name may only use letters, digits and _.");
+                return;
+            }
+            if (!_inProgress.Add(fullName)) { Fail($"{fullName} is already being installed."); return; }
 
-            _host.StartCoroutine(ImportRoutine(zipPath, info, fullName, version, installDependencies));
+            _host.StartCoroutine(ImportRoutine(zipPath, info, fullName, version, installDependencies, deleteZipWhenDone));
         }
 
-        private IEnumerator ImportRoutine(string zipPath, PackageFiles.ZipInfo info, string fullName, string version, bool installDependencies)
+        private IEnumerator ImportRoutine(string zipPath, PackageFiles.ZipInfo info, string fullName, string version, bool installDependencies, bool deleteZipWhenDone)
         {
             CurrentTask = $"Importing {info.Manifest.Name} {version}…";
             yield return null;
+
+            if (info.IsLoose)
+            {
+                // No manifest.json: install a copy with one added, so the mod is managed like any other package.
+                Exception failure = null;
+                var managed = Path.Combine(_downloadDir, $"{fullName}-{version}-managed.zip");
+                var source = zipPath;
+                var done = 0;
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(_downloadDir);
+                        PackageFiles.WriteManagedCopy(source, managed, info.StripPrefix, info.Manifest);
+                    }
+                    catch (Exception e) { failure = e; }
+                    finally { Interlocked.Exchange(ref done, 1); }
+                });
+                while (Volatile.Read(ref done) == 0)
+                    yield return null;
+
+                if (deleteZipWhenDone) TryDeleteFile(zipPath);
+                if (failure != null)
+                {
+                    _inProgress.Remove(fullName);
+                    Plugin.Log.LogError(failure);
+                    Fail($"Importing {fullName} failed: {failure.Message}");
+                    yield break;
+                }
+                zipPath = managed;
+                deleteZipWhenDone = true;
+            }
 
             if (_installed.ContainsKey(fullName))
             {
@@ -359,9 +440,11 @@ namespace InGameModBrowser.Install
                 catch (Exception e)
                 {
                     _inProgress.Remove(fullName);
+                    if (deleteZipWhenDone) TryDeleteFile(zipPath);
                     Fail($"Could not copy {Path.GetFileName(zipPath)}: {e.Message}");
                     yield break;
                 }
+                if (deleteZipWhenDone) TryDeleteFile(zipPath);
                 _inProgress.Remove(fullName);
                 CurrentTask = null;
                 Request(new PendingChange
@@ -382,6 +465,7 @@ namespace InGameModBrowser.Install
                 while (Volatile.Read(ref done) == 0)
                     yield return null;
 
+                if (deleteZipWhenDone) TryDeleteFile(zipPath);
                 _inProgress.Remove(fullName);
                 CurrentTask = null;
                 if (failure != null)
@@ -436,6 +520,12 @@ namespace InGameModBrowser.Install
                 if (req.result != UnityWebRequest.Result.Success)
                     onError(req.error);
             }
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); }
+            catch (Exception) { }
         }
 
         private void Fail(string message)

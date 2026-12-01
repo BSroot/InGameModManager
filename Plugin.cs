@@ -5,6 +5,7 @@ using BepInEx.Logging;
 using HarmonyLib;
 using InGameModBrowser.Diagnostics;
 using InGameModBrowser.Install;
+using InGameModBrowser.Nexus;
 using InGameModBrowser.Thunderstore;
 using InGameModBrowser.UI;
 
@@ -27,6 +28,8 @@ namespace InGameModBrowser
         internal ConfigEntry<ModInstaller.RestartMode> RestartBehaviour;
 
         internal ThunderstoreClient Client;
+        internal NexusClient Nexus;
+        internal NexusAuth NexusLogin;
         internal ModInstaller Installer;
         internal ModBrowserWindow Window;
         internal IconCache Icons;
@@ -64,6 +67,8 @@ namespace InGameModBrowser
 
             Client = new ThunderstoreClient(this, cacheDir);
             Installer = new ModInstaller(this, Client, cacheDir);
+            Nexus = new NexusClient(this);
+            NexusLogin = new NexusAuth(this);
             Icons = new IconCache(this, cacheDir);
             Window = gameObject.AddComponent<ModBrowserWindow>();
 

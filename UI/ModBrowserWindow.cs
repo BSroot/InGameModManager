@@ -14,7 +14,7 @@ namespace InGameModBrowser.UI
     /// </summary>
     public partial class ModBrowserWindow : MonoBehaviour
     {
-        private enum Tab { Browse, Installed, Config, Debug }
+        private enum Tab { Browse, Nexus, Installed, Config, Debug }
         private enum SortMode { Downloads, Rating, Updated, Name }
 
         private static readonly string[] SortLabels = { "Downloads", "Rating", "Updated", "Name" };
@@ -173,7 +173,7 @@ namespace InGameModBrowser.UI
             var h = Screen.height / scale;
             if (_rect.width <= 0) _rect = new Rect(w * 0.12f, h * 0.06f, w * 0.76f, h * 0.88f);
 
-            _rect = GUI.Window(WindowId, _rect, DrawWindow, _configOnly ? "Mod Config / Debug" :"Thunderstore · Valheim mods", _window);
+            _rect = GUI.Window(WindowId, _rect, DrawWindow, _configOnly ? "Mod Config / Debug" : "In-Game Mod Manager", _window);
             GUI.matrix = previous;
         }
 
@@ -219,6 +219,10 @@ namespace InGameModBrowser.UI
             {
                 DrawDebug();
             }
+            else if (_tab == Tab.Nexus)
+            {
+                DrawNexus();
+            }
             else
             {
                 switch (Client.State)
@@ -249,7 +253,7 @@ namespace InGameModBrowser.UI
             GUILayout.BeginHorizontal();
             var updates = Client.State == LoadState.Ready ? Installer.Installed.Count(p => p.Enabled && Installer.AvailableUpdate(p) != null) : 0;
             var installedLabel = $"Installed ({Installer.Installed.Count()})" + (updates > 0 ? $" · {updates} update{(updates == 1 ? "" : "s")}" : "");
-            var newTab = (Tab)GUILayout.Toolbar((int)_tab, new[] { "Browse", installedLabel, "Config", DebugTabLabel() }, GUILayout.Width(600), GUILayout.Height(28));
+            var newTab = (Tab)GUILayout.Toolbar((int)_tab, new[] { "Thunderstore", "Nexus Mods", installedLabel, "Config", DebugTabLabel() }, GUILayout.Width(760), GUILayout.Height(28));
             if (newTab != _tab)
             {
                 _tab = newTab;
@@ -472,7 +476,7 @@ namespace InGameModBrowser.UI
             if (installed.Count == 0)
             {
                 GUILayout.Space(20);
-                GUILayout.Label("No Thunderstore mods installed yet. Find some in the Browse tab.");
+                GUILayout.Label("No mods installed yet. Find some in the Thunderstore or Nexus Mods tab.");
                 return;
             }
 
@@ -486,6 +490,8 @@ namespace InGameModBrowser.UI
         {
             var pending = Installer.PendingFor(p.FullName);
             var update = Client.State == LoadState.Ready ? Installer.AvailableUpdate(p) : null;
+            var fromNexus = ModInstaller.NexusModId(p) != null;
+            var nexusUpdate = fromNexus && p.Enabled && pending == null ? NexusUpdate(p) : null;
             var dependents = Installer.Dependents(p.FullName);
 
             GUILayout.BeginHorizontal(_row);
@@ -498,7 +504,9 @@ namespace InGameModBrowser.UI
                        : "";
             GUILayout.Label($"{Pretty(p.Name)}  <color=#9aa4ad>v{p.Version ?? "?"}</color>{status}", _title);
             GUILayout.Label($"by {p.Owner}" +
+                            (fromNexus ? "  ·  from Nexus Mods" : "") +
                             (update != null && pending == null ? $"  ·  <color=#7fd17f>v{update.Version} available</color>" : "") +
+                            (nexusUpdate != null ? $"  ·  <color=#7fd17f>v{nexusUpdate} on Nexus Mods</color>" : "") +
                             (dependents.Count > 0 ? $"  ·  required by {string.Join(", ", dependents.Select(Pretty))}" : ""), _tag);
             var expanded = _expanded.Contains(p.FullName);
             if (!string.IsNullOrEmpty(p.Description))
@@ -538,6 +546,8 @@ namespace InGameModBrowser.UI
             {
                 if (update != null && p.Enabled && GUILayout.Button($"Update to v{update.Version}", GUILayout.Height(30)))
                     Installer.Update(update);
+                if (nexusUpdate != null)
+                    DrawNexusUpdateButton(p, nexusUpdate);
                 if (GUILayout.Button(p.Enabled ? "Disable" : "Enable", GUILayout.Height(26)))
                     Installer.SetEnabled(p.FullName, !p.Enabled);
                 if (GUILayout.Button("Uninstall", GUILayout.Height(26)))

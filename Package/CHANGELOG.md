@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Nexus Mods** tab: search Valheim mods on Nexus Mods and see their files. **Download on Nexus** opens a file on
+  the website; Nexus Premium members can log in with Nexus Mods and install directly.
+- Mods installed from Nexus Mods are checked for newer versions on Nexus Mods.
+- **Import local mod** also accepts plain BepInEx mod zips without a `manifest.json` (most Nexus Mods downloads),
+  and refuses BepInEx itself or a mod that's already installed under another name.
+
 ## 0.1.0
 
 First release.

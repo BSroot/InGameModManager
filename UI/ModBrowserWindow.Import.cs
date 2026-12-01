@@ -24,6 +24,7 @@ namespace InGameModBrowser.UI
         private string _importZip;
         private PackageFiles.ZipInfo _importInfo;
         private string _importOwner = "";
+        private string _importName = "";
         private bool _importDeps = true;
 
         private GUIStyle _fileButton;
@@ -80,6 +81,7 @@ namespace InGameModBrowser.UI
             _importZip = path;
             _importInfo = PackageFiles.InspectZip(path);
             _importOwner = _importInfo.SuggestedOwner ?? "Local";
+            _importName = _importInfo.Manifest?.Name ?? "";
             _importDeps = true;
         }
 
@@ -100,7 +102,7 @@ namespace InGameModBrowser.UI
 
         private void DrawImportPicker()
         {
-            GUILayout.Label("Pick a mod zip (a Thunderstore package with manifest.json), for example one downloaded from thunderstore.io or made by a mod author.", _meta);
+            GUILayout.Label("Pick a mod .zip: a Thunderstore package, or a BepInEx mod zip downloaded from Nexus Mods or elsewhere.", _meta);
             GUILayout.Space(4);
 
             GUILayout.BeginHorizontal();
@@ -164,9 +166,27 @@ namespace InGameModBrowser.UI
             }
 
             var m = info.Manifest;
-            GUILayout.Label($"{Pretty(m.Name)}  <color=#9aa4ad>v{m.Version ?? "?"}</color>", _title);
-            if (!string.IsNullOrEmpty(m.Description)) GUILayout.Label(m.Description, _desc);
+            if (info.IsLoose)
+            {
+                GUILayout.Label($"{Pretty(_importName)}  <color=#9aa4ad>v{m.Version ?? "?"}</color>", _title);
+                GUILayout.Label("This zip has no manifest.json, so it's installed as a plain BepInEx mod. Check the name below; " +
+                                "it's used for the mod's folder.", _meta);
+            }
+            else
+            {
+                GUILayout.Label($"{Pretty(m.Name)}  <color=#9aa4ad>v{m.Version ?? "?"}</color>", _title);
+                if (!string.IsNullOrEmpty(m.Description)) GUILayout.Label(m.Description, _desc);
+            }
             GUILayout.Space(6);
+
+            if (info.IsLoose)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("Name", _tag, GUILayout.Width(60));
+                _importName = GUILayout.TextField(_importName ?? "", 64, GUILayout.Width(220));
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+            }
 
             GUILayout.BeginHorizontal();
             GUILayout.Label("Author", _tag, GUILayout.Width(60));
@@ -176,13 +196,21 @@ namespace InGameModBrowser.UI
             GUILayout.EndHorizontal();
 
             var owner = (_importOwner ?? "").Trim();
+            var modName = info.IsLoose ? (_importName ?? "").Trim() : m.Name;
             var ownerOk = owner.Length > 0 && PackageFiles.ValidNamePart.IsMatch(owner);
-            var fullName = $"{owner}-{m.Name}";
-            var other = ownerOk ? Installer.SameModOtherAuthor(owner, m.Name) : null;
-            var replacing = ownerOk && Installer.IsInstalledPackage(fullName);
+            var nameOk = modName.Length > 0 && PackageFiles.ValidNamePart.IsMatch(modName);
+            var fullName = $"{owner}-{modName}";
+            var other = ownerOk && nameOk ? Installer.SameModOtherAuthor(owner, modName) : null;
+            var replacing = ownerOk && nameOk && Installer.IsInstalledPackage(fullName);
+            var duplicate = ownerOk && nameOk ? Installer.FindByDlls(info.Dlls, except: fullName) : null;
 
             if (!ownerOk)
                 GUILayout.Label("The author may only use letters, digits and _.", _error);
+            else if (!nameOk)
+                GUILayout.Label("The name may only use letters, digits and _.", _error);
+            else if (duplicate != null)
+                GUILayout.Label($"This looks like {duplicate.FullName}, which is already installed (same .dll). Uninstall it first, " +
+                                $"or use the author \"{duplicate.Owner}\" and name \"{duplicate.Name}\" to replace it.", _error);
             else if (other != null)
                 GUILayout.Label($"{other.FullName} is already installed. Uninstall it first, or use the author \"{other.Owner}\" to replace it.", _error);
             else if (replacing)
@@ -201,9 +229,10 @@ namespace InGameModBrowser.UI
             GUILayout.EndVertical();
 
             GUILayout.BeginHorizontal();
-            GUI.enabled = ownerOk && other == null && !Installer.IsWorking(fullName);
+            GUI.enabled = ownerOk && nameOk && other == null && duplicate == null && !Installer.IsWorking(fullName);
             if (GUILayout.Button(replacing ? "Replace" : "Import", GUILayout.Width(120), GUILayout.Height(30)))
             {
+                if (info.IsLoose) info.Manifest.Name = modName;
                 Installer.ImportLocal(_importZip, info, owner, _importDeps && missing.Any(d => d.Found));
                 CloseImport();
             }

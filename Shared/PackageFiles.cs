@@ -31,6 +31,7 @@ namespace InGameModBrowser.Shared
         public string Name;
         public string Version;
         public string Description;
+        public string WebsiteUrl;
         public string[] Dependencies = Array.Empty<string>();
         public bool Enabled;
     }
@@ -87,6 +88,7 @@ namespace InGameModBrowser.Shared
                     Name = manifest?.Name ?? name,
                     Version = manifest?.Version,
                     Description = manifest?.Description ?? "",
+                    WebsiteUrl = manifest?.WebsiteUrl,
                     Dependencies = manifest?.Dependencies?.Where(d => !string.IsNullOrEmpty(d)).ToArray() ?? Array.Empty<string>(),
                     Enabled = files.Any(f => !f.EndsWith(DisabledSuffix, StringComparison.OrdinalIgnoreCase)),
                 });
@@ -148,6 +150,15 @@ namespace InGameModBrowser.Shared
             public string StripPrefix;     // "Folder/" when the zip wraps everything in one top-level folder
             public string SuggestedOwner;  // from a Thunderstore download name: Owner-Name-1.2.3.zip
             public string Error;
+
+            /// <summary>
+            /// No manifest.json: a plain BepInEx mod zip (typical for Nexus Mods). Manifest then holds a generated
+            /// name and version, and the installer adds a manifest.json so the mod can be managed like any other.
+            /// </summary>
+            public bool IsLoose;
+
+            /// <summary>File names of the .dll files in the zip (lower case), to spot a mod that's already installed.</summary>
+            public List<string> Dlls = new List<string>();
         }
 
         private static readonly Regex ThunderstoreZipName = new Regex(@"^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)-\d+\.\d+\.\d+$");
@@ -164,8 +175,17 @@ namespace InGameModBrowser.Shared
             {
                 using (var zip = ZipFile.OpenRead(zipPath))
                 {
-                    var manifests = zip.Entries
-                        .Select(e => e.FullName.Replace('\\', '/'))
+                    var names = zip.Entries.Select(e => e.FullName.Replace('\\', '/')).Where(n => !n.EndsWith("/")).ToList();
+                    info.Dlls = names.Where(n => n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                        .Select(n => n.Substring(n.LastIndexOf('/') + 1).ToLowerInvariant()).Distinct().ToList();
+
+                    if (LooksLikeBepInExItself(names))
+                    {
+                        info.Error = "This zip is BepInEx itself (the mod loader), not a mod. It's already part of your profile.";
+                        return info;
+                    }
+
+                    var manifests = names
                         .Where(n => n.EndsWith("manifest.json", StringComparison.OrdinalIgnoreCase) &&
                                     (n.Length == "manifest.json".Length || n[n.Length - "manifest.json".Length - 1] == '/'))
                         .ToList();
@@ -173,10 +193,12 @@ namespace InGameModBrowser.Shared
                                ?? (manifests.Count(n => n.Count(c => c == '/') == 1) == 1 ? manifests.First(n => n.Count(c => c == '/') == 1) : null);
                     if (path == null)
                     {
-                        info.Error = manifests.Count == 0
-                            ? "This zip has no manifest.json, so it isn't a Thunderstore mod package."
-                            : "Couldn't tell which manifest.json in this zip belongs to the mod.";
-                        return info;
+                        if (manifests.Count > 0)
+                        {
+                            info.Error = "Couldn't tell which manifest.json in this zip belongs to the mod.";
+                            return info;
+                        }
+                        return InspectLoose(zipPath, names, info);
                     }
                     if (path.Contains("/")) info.StripPrefix = path.Substring(0, path.Length - "manifest.json".Length);
 
@@ -204,6 +226,127 @@ namespace InGameModBrowser.Shared
             if (m.Success && info.Manifest != null && string.Equals(m.Groups[2].Value, info.Manifest.Name, StringComparison.OrdinalIgnoreCase))
                 info.SuggestedOwner = m.Groups[1].Value;
             return info;
+        }
+
+        // ---------------------------------------------------------------- plain BepInEx zips (no manifest.json)
+
+        private static readonly string[] LayoutDirs = { "plugins", "patchers", "monomod", "config", "core" };
+
+        // Nexus Mods download names: "Mod Name-1042-1-21-4-1729283039" (mod id, version parts, upload time).
+        private static readonly Regex NexusZipName = new Regex(@"^(.*?)-(\d+)-((?:\d+-)*\d+)-(\d{9,})$");
+
+        /// <summary>The BepInEx pack itself (doorstop + core), which must never be installed as a mod.</summary>
+        private static bool LooksLikeBepInExItself(IEnumerable<string> names) =>
+            names.Any(n =>
+            {
+                var file = n.Substring(n.LastIndexOf('/') + 1);
+                return file.Equals("winhttp.dll", StringComparison.OrdinalIgnoreCase) ||
+                       file.Equals("doorstop_config.ini", StringComparison.OrdinalIgnoreCase) ||
+                       file.Equals("BepInEx.Preloader.dll", StringComparison.OrdinalIgnoreCase);
+            });
+
+        private static ZipInfo InspectLoose(string zipPath, List<string> names, ZipInfo info)
+        {
+            if (info.Dlls.Count == 0)
+            {
+                info.Error = "This zip has no manifest.json and no .dll files, so it doesn't look like a BepInEx mod. " +
+                             "It may need to be installed by hand (see the mod's instructions).";
+                return info;
+            }
+
+            info.IsLoose = true;
+            info.StripPrefix = LoosePrefix(names);
+
+            var baseName = Path.GetFileNameWithoutExtension(zipPath);
+            var version = "1.0.0";
+            var m = NexusZipName.Match(baseName);
+            if (m.Success)
+            {
+                baseName = m.Groups[1].Value;
+                version = NormalizeVersion(m.Groups[3].Value.Replace('-', '.'));
+            }
+            info.Manifest = new PackageManifest
+            {
+                Name = SanitizeName(baseName, "LocalMod"),
+                Version = version,
+                Description = "",
+                WebsiteUrl = "",
+                Dependencies = new List<string>(),
+            };
+            return info;
+        }
+
+        /// <summary>
+        /// The folder to strip so the zip's contents line up with BepInEx's layout: everything above a "BepInEx/"
+        /// folder, or a single wrapping folder (zipping a mod's folder). Null when the zip is already laid out.
+        /// </summary>
+        public static string LoosePrefix(IReadOnlyCollection<string> names)
+        {
+            string best = null;
+            foreach (var n in names)
+            {
+                var lower = n.ToLowerInvariant();
+                var i = lower.StartsWith("bepinex/") ? 0 : lower.IndexOf("/bepinex/", StringComparison.Ordinal);
+                if (i < 0) continue;
+                var prefix = i == 0 ? "" : n.Substring(0, i + 1);
+                if (best == null || prefix.Length < best.Length) best = prefix;
+            }
+            if (best != null) return best.Length == 0 ? null : best;
+
+            if (names.Count > 0 && names.All(n => n.Contains("/")))
+            {
+                var tops = names.Select(n => n.Substring(0, n.IndexOf('/'))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (tops.Count == 1 && !LayoutDirs.Contains(tops[0].ToLowerInvariant()))
+                    return tops[0] + "/";
+            }
+            return null;
+        }
+
+        /// <summary>A Thunderstore-style name part (letters, digits, _) made from free text.</summary>
+        public static string SanitizeName(string text, string fallback)
+        {
+            var words = Regex.Split(text ?? "", @"[^A-Za-z0-9_]+").Where(w => w.Length > 0);
+            var joined = string.Concat(words);
+            return joined.Length > 0 ? joined : fallback;
+        }
+
+        /// <summary>"v1.2", "1.2.3b", "" → "1.2.0", "1.2.3", "1.0.0" (Major.Minor.Patch, as manifests require).</summary>
+        public static string NormalizeVersion(string version)
+        {
+            var parts = Regex.Matches(version ?? "", @"\d+").Cast<Match>().Select(x => x.Value.TrimStart('0')).Take(3)
+                .Select(x => x.Length == 0 ? "0" : x).ToList();
+            if (parts.Count == 0) return "1.0.0";
+            while (parts.Count < 3) parts.Add("0");
+            return string.Join(".", parts);
+        }
+
+        /// <summary>
+        /// Copies a plain BepInEx zip and adds a manifest.json next to its content, so it installs and is managed
+        /// (update, disable, uninstall, mods.yml) exactly like a Thunderstore package.
+        /// </summary>
+        public static void WriteManagedCopy(string sourceZip, string destZip, string stripPrefix, PackageManifest manifest)
+        {
+            var manifestPath = (stripPrefix ?? "") + "manifest.json";
+            if (File.Exists(destZip)) File.Delete(destZip);
+            using (var src = ZipFile.OpenRead(sourceZip))
+            using (var dest = ZipFile.Open(destZip, ZipArchiveMode.Create))
+            {
+                foreach (var e in src.Entries)
+                {
+                    var name = e.FullName.Replace('\\', '/');
+                    if (name.EndsWith("/") || name.Equals(manifestPath, StringComparison.OrdinalIgnoreCase)) continue;
+                    var copy = dest.CreateEntry(name, CompressionLevel.Fastest);
+                    using (var from = e.Open())
+                    using (var to = copy.Open())
+                        from.CopyTo(to);
+                }
+                var entry = dest.CreateEntry(manifestPath, CompressionLevel.Fastest);
+                using (var to = entry.Open())
+                {
+                    manifest.Dependencies = manifest.Dependencies ?? new List<string>();
+                    new DataContractJsonSerializer(typeof(PackageManifest)).WriteObject(to, manifest);
+                }
+            }
         }
 
         public static string MapEntry(string entryName, string fullName, string root, out bool isConfig)
