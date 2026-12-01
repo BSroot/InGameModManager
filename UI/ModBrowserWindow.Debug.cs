@@ -112,7 +112,7 @@ namespace InGameModBrowser.UI
         {
             GUILayout.BeginHorizontal();
             GUILayout.Label("Search", GUILayout.Width(55));
-            _debugFilter = GUILayout.TextField(_debugFilter, GUILayout.ExpandWidth(true));
+            _debugFilter = MenuTextField("debugFilter", _debugFilter, GUILayout.ExpandWidth(true));
             _debugShowWarnings = GUILayout.Toggle(_debugShowWarnings, " Show warnings", GUILayout.Width(130));
             if (GUILayout.Button("Copy report", GUILayout.Width(100))) GUIUtility.systemCopyBuffer = BuildReport();
             if (GUILayout.Button("Open log", GUILayout.Width(80)))

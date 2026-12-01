@@ -132,7 +132,9 @@ namespace InGameModBrowser.Nexus
                 else
                 {
                     if (previous != null && !IsOurs(previous))
-                        Run("xdg-mime", $"default {previous} x-scheme-handler/nxm");
+                        SetLinuxDefault(previous);
+                    else if (ReadMimeAppsDefault("x-scheme-handler/nxm") == LinuxDesktopFile)
+                        WriteMimeAppsDefault("x-scheme-handler/nxm", null);
                     TryDelete(Path.Combine(LinuxApplicationsDir, LinuxDesktopFile));
                     TryDelete(Path.Combine(_dir, "nxm-handler.sh"));
                 }
@@ -170,7 +172,6 @@ namespace InGameModBrowser.Nexus
         {
             var script = Path.Combine(_dir, "nxm-handler.sh");
             File.WriteAllText(script, "#!/bin/sh\nprintf '%s\\n' \"$1\" >> '" + _queueFile.Replace("'", "'\\''") + "'\n");
-            Run("chmod", $"+x {QuoteArg(script)}");
 
             Directory.CreateDirectory(LinuxApplicationsDir);
             File.WriteAllText(Path.Combine(LinuxApplicationsDir, LinuxDesktopFile),
@@ -178,18 +179,107 @@ namespace InGameModBrowser.Nexus
                 "Type=Application\n" +
                 "Name=In-Game Mod Manager (Valheim)\n" +
                 "NoDisplay=true\n" +
-                $"Exec=\"{script}\" %u\n" +
+                $"Exec=/bin/sh \"{DesktopExecEscape(script)}\" %u\n" + // run through sh, so the script needn't be executable
                 "MimeType=x-scheme-handler/nxm;\n");
-            Run("xdg-mime", $"default {LinuxDesktopFile} x-scheme-handler/nxm");
+            SetLinuxDefault(LinuxDesktopFile);
         }
+
+        /// <summary>Makes <paramref name="desktopFile"/> the nxm handler: xdg-mime if it works, else mimeapps.list directly.</summary>
+        private static void SetLinuxDefault(string desktopFile)
+        {
+            try
+            {
+                Run("xdg-mime", $"default {desktopFile} x-scheme-handler/nxm");
+                if (QueryLinuxHandler() == desktopFile) return;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogInfo($"xdg-mime couldn't set the nxm handler ({e.Message}); writing mimeapps.list directly.");
+            }
+            WriteMimeAppsDefault("x-scheme-handler/nxm", desktopFile);
+        }
+
+        /// <summary>Sets (or with null, removes) a default in the user's ~/.config/mimeapps.list.</summary>
+        private static void WriteMimeAppsDefault(string mimeType, string desktopFile)
+        {
+            var home = Environment.GetEnvironmentVariable("HOME") ?? "";
+            var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            if (string.IsNullOrEmpty(config)) config = Path.Combine(home, ".config");
+            var file = Path.Combine(config, "mimeapps.list");
+
+            var lines = new List<string>();
+            var inDefaults = false;
+            foreach (var line in File.Exists(file) ? File.ReadAllLines(file) : new string[0])
+            {
+                var t = line.Trim();
+                if (t.StartsWith("[")) inDefaults = t == "[Default Applications]";
+                else if (inDefaults && t.StartsWith(mimeType + "=", StringComparison.Ordinal)) continue; // drop the old default
+                lines.Add(line);
+            }
+            if (desktopFile != null)
+            {
+                var section = lines.FindIndex(l => l.Trim() == "[Default Applications]");
+                if (section < 0)
+                {
+                    if (lines.Count > 0 && lines[lines.Count - 1].Trim().Length > 0) lines.Add("");
+                    lines.Add("[Default Applications]");
+                    section = lines.Count - 1;
+                }
+                lines.Insert(section + 1, $"{mimeType}={desktopFile}");
+            }
+            Directory.CreateDirectory(config);
+            File.WriteAllText(file, string.Join("\n", lines) + "\n");
+        }
+
+        /// <summary>Escapes a path for a quoted argument in a .desktop Exec line.</summary>
+        private static string DesktopExecEscape(string s) =>
+            s.Replace("\\", "\\\\\\\\").Replace("\"", "\\\\\"").Replace("`", "\\\\`").Replace("$", "\\\\$");
 
         /// <summary>The effective handler (on Windows including machine-wide registrations).</summary>
         private string QueryHandler() =>
-            IsWindows ? QueryRegDefault(@"HKCR\nxm\shell\open\command") : NullIfEmpty(Run("xdg-mime", "query default x-scheme-handler/nxm")?.Trim());
+            IsWindows ? QueryRegDefault(@"HKCR\nxm\shell\open\command") : QueryLinuxHandler();
 
         /// <summary>The per-user handler, which is the one this mod replaces and later restores.</summary>
         private string QueryOwnHandler() =>
-            IsWindows ? QueryRegDefault(WinKey + @"\shell\open\command") : NullIfEmpty(Run("xdg-mime", "query default x-scheme-handler/nxm")?.Trim());
+            IsWindows ? QueryRegDefault(WinKey + @"\shell\open\command") : QueryLinuxHandler();
+
+        /// <summary>
+        /// The .desktop file that opens nxm links, or null for none. xdg-mime exits with an error when nothing is set
+        /// (and on some desktops, such as KDE on Steam Deck, can fail outright), so that's not treated as a failure;
+        /// the user's mimeapps.list is read directly as a fallback.
+        /// </summary>
+        private static string QueryLinuxHandler()
+        {
+            string fromXdg = null;
+            try { fromXdg = NullIfEmpty(Run("xdg-mime", "query default x-scheme-handler/nxm", throwOnError: false)?.Trim()); }
+            catch (Exception e) { Plugin.Log.LogDebug($"xdg-mime isn't usable: {e.Message}"); }
+            return fromXdg ?? ReadMimeAppsDefault("x-scheme-handler/nxm");
+        }
+
+        private static string ReadMimeAppsDefault(string mimeType)
+        {
+            var home = Environment.GetEnvironmentVariable("HOME") ?? "";
+            var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            if (string.IsNullOrEmpty(config)) config = Path.Combine(home, ".config");
+            foreach (var file in new[] { Path.Combine(config, "mimeapps.list"), Path.Combine(home, ".local", "share", "applications", "mimeapps.list") })
+            {
+                try
+                {
+                    if (!File.Exists(file)) continue;
+                    var inDefaults = false;
+                    foreach (var raw in File.ReadAllLines(file))
+                    {
+                        var line = raw.Trim();
+                        if (line.StartsWith("[")) { inDefaults = line == "[Default Applications]"; continue; }
+                        if (!inDefaults || !line.StartsWith(mimeType + "=", StringComparison.Ordinal)) continue;
+                        var value = line.Substring(mimeType.Length + 1).Split(';')[0].Trim();
+                        if (value.Length > 0) return value;
+                    }
+                }
+                catch (Exception) { }
+            }
+            return null;
+        }
 
         private static string QueryRegDefault(string key)
         {

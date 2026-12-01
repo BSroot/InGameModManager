@@ -178,7 +178,7 @@ namespace InGameModBrowser.UI
         private void DrawConfigPluginList()
         {
             GUILayout.BeginVertical(_row, GUILayout.Width(270));
-            _configPluginFilter = GUILayout.TextField(_configPluginFilter);
+            _configPluginFilter = MenuTextField("cfgPluginFilter", _configPluginFilter);
             if (_configPluginFilter.Length == 0)
                 GUI.Label(GUILayoutUtility.GetLastRect(), "  Filter mods…", _meta);
             GUILayout.Space(4);
@@ -234,7 +234,7 @@ namespace InGameModBrowser.UI
 
             GUILayout.BeginHorizontal();
             GUILayout.Label("Search", GUILayout.Width(55));
-            _settingFilter = GUILayout.TextField(_settingFilter, GUILayout.ExpandWidth(true));
+            _settingFilter = MenuTextField("cfgSettingFilter", _settingFilter, GUILayout.ExpandWidth(true));
             var advancedCount = p.Entries.Count(e => e.Advanced);
             if (advancedCount > 0)
                 _showAdvanced = GUILayout.Toggle(_showAdvanced, $" Show advanced ({advancedCount})", GUILayout.Width(170));
@@ -416,8 +416,8 @@ namespace InGameModBrowser.UI
             GUILayout.BeginHorizontal();
             GUI.SetNextControlName(controlName);
             var edited = width.HasValue
-                ? GUILayout.TextField(text, GUILayout.Width(width.Value), GUILayout.Height(24))
-                : GUILayout.TextField(text, GUILayout.MinWidth(160), GUILayout.ExpandWidth(true), GUILayout.Height(24));
+                ? MenuTextField(controlName, text, GUILayout.Width(width.Value), GUILayout.Height(24))
+                : MenuTextField(controlName, text, GUILayout.MinWidth(160), GUILayout.ExpandWidth(true), GUILayout.Height(24));
             if (edited != text)
             {
                 if (edited == current) _editBuffers.Remove(e);

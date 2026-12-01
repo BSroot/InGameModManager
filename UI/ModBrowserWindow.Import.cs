@@ -113,7 +113,7 @@ namespace InGameModBrowser.UI
             GUI.enabled = true;
 
             GUI.SetNextControlName("importPath");
-            _importDirInput = GUILayout.TextField(_importDirInput ?? "", GUILayout.ExpandWidth(true));
+            _importDirInput = MenuTextField("importDir", _importDirInput, GUILayout.ExpandWidth(true));
             var enter = Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Return &&
                         GUI.GetNameOfFocusedControl() == "importPath";
             if (GUILayout.Button("Go", GUILayout.Width(50)) || enter)
@@ -183,14 +183,14 @@ namespace InGameModBrowser.UI
             {
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("Name", _tag, GUILayout.Width(60));
-                _importName = GUILayout.TextField(_importName ?? "", 64, GUILayout.Width(220));
+                _importName = MenuTextField("importName", _importName, 64, GUILayout.Width(220));
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
             }
 
             GUILayout.BeginHorizontal();
             GUILayout.Label("Author", _tag, GUILayout.Width(60));
-            _importOwner = GUILayout.TextField(_importOwner ?? "", 64, GUILayout.Width(220));
+            _importOwner = MenuTextField("importOwner", _importOwner, 64, GUILayout.Width(220));
             GUILayout.Label(info.SuggestedOwner != null ? "from the file name" : "the mod's folder becomes Author-Name", _meta);
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();

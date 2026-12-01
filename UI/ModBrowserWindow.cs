@@ -179,6 +179,14 @@ namespace InGameModBrowser.UI
 
         private void DrawWindow(int id)
         {
+            HandleTextMenuInput();
+            DrawWindowContents();
+            DrawTextMenu();
+            GUI.DragWindow(new Rect(0, 0, 10000, 22));
+        }
+
+        private void DrawWindowContents()
+        {
             if (_configOnly)
             {
                 // Pause-menu panel: just Config and Debug (mods often only fail once a world loads).
@@ -196,7 +204,6 @@ namespace InGameModBrowser.UI
                 GUILayout.Space(6);
                 if (_tab == Tab.Debug) DrawDebug();
                 else DrawConfig();
-                GUI.DragWindow(new Rect(0, 0, 10000, 22));
                 return;
             }
 
@@ -224,8 +231,6 @@ namespace InGameModBrowser.UI
                 }
                 GUILayout.Label("Something went wrong showing this tab. Details are in the BepInEx log.", _error);
             }
-
-            GUI.DragWindow(new Rect(0, 0, 10000, 22));
         }
 
         private string _lastDrawError;
@@ -323,7 +328,7 @@ namespace InGameModBrowser.UI
         {
             GUILayout.BeginHorizontal();
             GUILayout.Label("Search", GUILayout.Width(55));
-            _search = GUILayout.TextField(_search, GUILayout.MinWidth(200), GUILayout.ExpandWidth(true));
+            _search = MenuTextField("search", _search, GUILayout.MinWidth(200), GUILayout.ExpandWidth(true));
             GUILayout.Space(10);
             _sort = (SortMode)GUILayout.Toolbar((int)_sort, SortLabels, GUILayout.Width(380));
             GUILayout.EndHorizontal();

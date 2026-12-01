@@ -39,7 +39,7 @@ namespace InGameModBrowser.UI
 
             GUILayout.BeginHorizontal();
             GUILayout.Label("Search", GUILayout.Width(55));
-            var typed = GUILayout.TextField(_nxSearch, GUILayout.MinWidth(200), GUILayout.ExpandWidth(true));
+            var typed = MenuTextField("nxSearch", _nxSearch, GUILayout.MinWidth(200), GUILayout.ExpandWidth(true));
             if (typed != _nxSearch) { _nxSearch = typed; _nxPage = 0; _nxEditedAt = Time.realtimeSinceStartup; }
             GUILayout.Space(10);
             var sort = (NexusSort)GUILayout.Toolbar((int)_nxSort, NexusSortLabels, GUILayout.Width(420));
@@ -162,6 +162,7 @@ namespace InGameModBrowser.UI
 
 #if NEXUS_TESTING
         private string _nxDevKey = "";
+        private string _nxDevKeyNote;
 #endif
 
         /// <summary>A Nexus install paused because the same or a newer version is already installed: confirm first.</summary>
@@ -215,15 +216,24 @@ namespace InGameModBrowser.UI
             if (NexusAuth.UsesDevApiKey) return;
             GUILayout.BeginHorizontal(_row);
             GUILayout.Label("Testing build · personal API key:", GUILayout.Width(210));
-            _nxDevKey = GUILayout.PasswordField(_nxDevKey, '•', GUILayout.MinWidth(200), GUILayout.ExpandWidth(true));
+            _nxDevKey = MenuPasswordField("nxDevKey", _nxDevKey, GUILayout.MinWidth(200), GUILayout.ExpandWidth(true));
+            // The game's text boxes have no right-click menu, and Steam Deck has no Ctrl+V without a keyboard.
+            if (GUILayout.Button("Paste", GUILayout.Width(70)))
+            {
+                var clip = (GUIUtility.systemCopyBuffer ?? "").Trim();
+                _nxDevKeyNote = clip.Length > 0 ? null : "The clipboard is empty. Copy your API key first, then press Paste.";
+                if (clip.Length > 0) _nxDevKey = clip;
+            }
             GUI.enabled = _nxDevKey.Trim().Length > 0;
             if (GUILayout.Button("Use key", GUILayout.Width(100)))
             {
                 NexusLogin.SetDevApiKey(_nxDevKey);
                 _nxDevKey = "";
+                _nxDevKeyNote = null;
             }
             GUI.enabled = true;
             GUILayout.EndHorizontal();
+            if (_nxDevKeyNote != null) GUILayout.Label(_nxDevKeyNote, _error);
 #endif
         }
 

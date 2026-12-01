@@ -17,7 +17,7 @@ namespace InGameModBrowser
         public const string Guid = "ingamemodmanager";
         private const string OldGuid = "ingamemodbrowser"; // pre-release ID; its config is carried over once
         public const string DisplayName = "In-Game Mod Manager";
-        public const string Version = "0.1.1";
+        public const string Version = "0.1.2";
 
         internal static Plugin Instance { get; private set; }
         internal static ManualLogSource Log { get; private set; }

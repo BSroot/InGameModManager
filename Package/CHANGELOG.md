@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- Right-click a text box (or press and hold it on a touchscreen) for Cut, Copy, Paste and Clear. Useful on Steam Deck,
+  where there's no Ctrl+V without a keyboard.
+- **Paste** button next to the Nexus Mods API key box (testing builds).
+- Fixed turning on **Mod Manager Download** links on Steam Deck and Linux when no other app handled them yet.
+
 ## 0.1.1
 
 - Fixed the window disappearing on Steam Deck and Linux when opening the **Nexus Mods** tab. If a tab ever fails
