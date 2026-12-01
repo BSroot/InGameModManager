@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- On Steam Deck, tapping a text box in the mod window opens Steam's keyboard, and the text you enter goes into the box.
+  Turn off **SteamDeckKeyboard** in the config if you use a physical keyboard.
+
 ## 0.1.3
 
 - **Hide settings** button on the **Nexus Mods** tab hides the account, API key and Mod Manager Download sections,

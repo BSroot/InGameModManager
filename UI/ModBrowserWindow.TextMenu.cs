@@ -35,6 +35,7 @@ namespace InGameModBrowser.UI
         private TextMenuState _textAction; // chosen item, applied the next time its text box draws
         private string _textActionItem;
         private PressState _press;
+        private string _deckResultKey, _deckResultText;
 
         private string MenuTextField(string key, string value, params GUILayoutOption[] options) =>
             MenuTextField(key, value, -1, false, options);
@@ -48,6 +49,24 @@ namespace InGameModBrowser.UI
         private string MenuTextField(string key, string value, int maxLength, bool password, GUILayoutOption[] options)
         {
             value = value ?? "";
+            if (_deckResultKey == key)
+            {
+                // Text typed in Steam's keyboard (Steam Deck): it replaces the box's text.
+                value = (_deckResultText ?? "").Replace("\r", "").Replace("\n", " ");
+                if (password) value = value.Trim();
+                if (maxLength >= 0 && value.Length > maxLength) value = value.Substring(0, maxLength);
+                _deckResultKey = null;
+                _deckResultText = null;
+                GUI.changed = true;
+                if (GUIUtility.keyboardControl != 0 &&
+                    GUIUtility.GetStateObject(typeof(TextEditor), GUIUtility.keyboardControl) is TextEditor deckEditor &&
+                    _textFieldRects.TryGetValue(key, out var deckRect) &&
+                    Mathf.Abs(deckEditor.position.x - deckRect.x) < 1f && Mathf.Abs(deckEditor.position.y - deckRect.y) < 1f)
+                {
+                    deckEditor.text = value;
+                    deckEditor.cursorIndex = deckEditor.selectIndex = value.Length;
+                }
+            }
             if (_textAction != null && _textAction.Key == key)
             {
                 value = ApplyTextAction(_textAction, _textActionItem, value, maxLength);
@@ -67,6 +86,12 @@ namespace InGameModBrowser.UI
             else if (e.type == EventType.MouseDown && inside && e.button == 0)
             {
                 _press = new PressState { Key = key, Time = Time.realtimeSinceStartup, Pos = e.mousePosition };
+                if (SteamDeckKeyboard.Enabled)
+                {
+                    var current = value;
+                    SteamDeckKeyboard.Open(password ? "Nexus Mods API key" : "Type here", password ? "" : current, password, maxLength,
+                        text => { _deckResultKey = key; _deckResultText = text; });
+                }
             }
             else if (_press != null && _press.Key == key &&
                      (e.type == EventType.MouseUp || (e.type == EventType.MouseDrag && (e.mousePosition - _press.Pos).sqrMagnitude > 100f)))

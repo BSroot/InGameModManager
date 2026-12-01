@@ -17,7 +17,7 @@ namespace InGameModBrowser
         public const string Guid = "ingamemodmanager";
         private const string OldGuid = "ingamemodbrowser"; // pre-release ID; its config is carried over once
         public const string DisplayName = "In-Game Mod Manager";
-        public const string Version = "0.1.3";
+        public const string Version = "0.1.4";
 
         internal static Plugin Instance { get; private set; }
         internal static ManualLogSource Log { get; private set; }
@@ -26,6 +26,7 @@ namespace InGameModBrowser
         internal ConfigEntry<int> CacheHours;
         internal ConfigEntry<bool> ForceCornerButton;
         internal ConfigEntry<bool> HideNexusSettings;
+        internal ConfigEntry<bool> SteamDeckKeyboard;
         internal ConfigEntry<ModInstaller.RestartMode> RestartBehaviour;
 
         internal ThunderstoreClient Client;
@@ -59,6 +60,9 @@ namespace InGameModBrowser
             HideNexusSettings = Config.Bind("Nexus", "HideSettings", false,
                 "Hide the account, API key and Mod Manager Download settings at the top of the Nexus Mods tab " +
                 "(the Settings button there shows them again).");
+            SteamDeckKeyboard = Config.Bind("Menu", "SteamDeckKeyboard", true,
+                "On Steam Deck, tapping a text box in the mod window opens Steam's keyboard. Turn off if you use a " +
+                "physical keyboard.");
 
             RestartBehaviour = Config.Bind("Menu", "RestartMode", ModInstaller.RestartMode.Auto,
                 "Auto: the Restart button relaunches Valheim, prepared for the platform detected at startup " +
